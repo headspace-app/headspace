@@ -1,9 +1,14 @@
 <script lang="ts">
   // Equal-width tabs under the toolbar; `+` opens a Repository Manager tab.
   import { Plus, X } from '@lucide/svelte';
-  import type { Tabs } from '../tabs.svelte';
+  import { tabTitle, type Tabs } from '../tabs.svelte';
 
-  let { tabs }: { tabs: Tabs } = $props();
+  let { tabs, onclose, onchange }: { tabs: Tabs; onclose: (id: number) => void; onchange: () => void } = $props();
+
+  function activate(id: number) {
+    tabs.activate(id);
+    onchange();
+  }
 </script>
 
 <nav class="tabbar">
@@ -14,22 +19,31 @@
       role="tab"
       tabindex="0"
       aria-selected={tab.id === tabs.activeId}
-      onclick={() => tabs.activate(tab.id)}
-      onkeydown={(e) => e.key === 'Enter' && tabs.activate(tab.id)}
-      onauxclick={(e) => e.button === 1 && tabs.close(tab.id)}
+      title={tab.kind === 'repo' ? tab.repo.info.path : undefined}
+      onmousedown={(e) => e.button === 0 && activate(tab.id)}
+      onkeydown={(e) => e.key === 'Enter' && activate(tab.id)}
+      onauxclick={(e) => e.button === 1 && onclose(tab.id)}
     >
       <button
         class="close"
         title="Close Tab (⌘W)"
+        onmousedown={(e) => e.stopPropagation()}
         onclick={(e) => {
           e.stopPropagation();
-          tabs.close(tab.id);
+          onclose(tab.id);
         }}><X size={12} /></button
       >
-      <span class="title">{tab.title}</span>
+      <span class="title">{tabTitle(tab)}</span>
     </div>
   {/each}
-  <button class="add" title="New Tab (⌘T)" onclick={() => tabs.openManager()}><Plus size={15} /></button>
+  <button
+    class="add"
+    title="New Tab (⌘T)"
+    onclick={() => {
+      tabs.openManager();
+      onchange();
+    }}><Plus size={15} /></button
+  >
 </nav>
 
 <style>

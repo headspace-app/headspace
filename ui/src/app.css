@@ -28,6 +28,7 @@
   --diff-add-bg: #e3f6e0;
   --diff-add-word: #b4e8ae;
   --diff-hunk: #9a9aa0;
+  --checker: #e4e4e7;
   /* File status badges. */
   --status-modified: #f2bf1d;
   --status-added: #34c759;
@@ -76,6 +77,7 @@
   --diff-add-bg: #1f3b27;
   --diff-add-word: #2f6a3d;
   --diff-hunk: #7c7c82;
+  --checker: #3a3a3e;
   --status-modified: #e6b422;
   --status-added: #30d158;
   --status-deleted: #ff453a;

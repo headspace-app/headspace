@@ -4,7 +4,11 @@
 mod commands;
 mod config;
 mod menu;
+mod repo;
+mod state;
+mod watcher;
 
+use tauri::Manager;
 use tracing_subscriber::EnvFilter;
 
 fn main() {
@@ -15,14 +19,47 @@ fn main() {
         .init();
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            // Only the main window's size and position are remembered; diff windows each get
+            // a new label and would otherwise pile up in the saved state.
+            tauri_plugin_window_state::Builder::default()
+                .with_filter(|label| label == "main")
+                .build(),
+        )
+        .plugin(tauri_plugin_dialog::init())
         .manage(config::AppConfig::load())
+        .manage(state::StateStore::load())
+        .manage(repo::Repos::default())
         .menu(menu::build)
+        // Diff windows belong to the main window: closing it quits the app.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .on_menu_event(|app, event| menu::forward_event(app, event.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             config::settings_get,
             config::settings_save,
+            state::state_get,
+            state::state_save_tabs,
+            state::recent_remove,
+            repo::repo_open,
+            repo::repo_close,
+            repo::repo_info,
+            repo::repo_change_count,
+            repo::repo_refs,
+            repo::repo_history,
+            repo::repo_history_page,
+            repo::repo_find_commit,
+            repo::repo_commit,
+            repo::repo_file_diff,
+            repo::repo_tree,
+            repo::repo_blob,
+            repo::repo_blob_bytes,
+            repo::clone_default_name,
+            repo::repo_clone,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Headspace");

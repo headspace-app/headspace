@@ -2,32 +2,62 @@
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import { runCommand, type CommandHandlers } from './lib/commands';
+  import type { RepoChanged } from './lib/ipc';
   import Sidebar from './lib/layout/Sidebar.svelte';
   import TabBar from './lib/layout/TabBar.svelte';
   import Toolbar from './lib/layout/Toolbar.svelte';
+  import { chooseAndOpen } from './lib/manager/actions';
+  import CloneDialog from './lib/manager/CloneDialog.svelte';
   import ManagerSidebar from './lib/manager/ManagerSidebar.svelte';
   import Welcome from './lib/manager/Welcome.svelte';
+  import RepoSidebar from './lib/repo/RepoSidebar.svelte';
+  import RepoView from './lib/repo/RepoView.svelte';
   import SettingsDialog from './lib/settings/SettingsDialog.svelte';
   import { settings } from './lib/settings.svelte';
   import { tabs } from './lib/tabs.svelte';
   import { applyTheme, systemQuery } from './lib/theme';
+  import { panes, setPane } from './lib/ui/panes.svelte';
+  import Splitter from './lib/ui/Splitter.svelte';
+  import { workspace } from './lib/workspace.svelte';
 
   let sidebarVisible = $state(true);
   let settingsOpen = $state(false);
+  let cloneOpen = $state(false);
   let systemDark = $state(false);
 
+  const active = $derived(tabs.active);
+  const repo = $derived(active?.kind === 'repo' ? active.repo : null);
+
   const handlers: CommandHandlers = {
-    'new-tab': () => tabs.openManager(),
-    'close-tab': () => tabs.activeId !== null && tabs.close(tabs.activeId),
+    'new-tab': () => {
+      tabs.openManager();
+      workspace.persist();
+    },
+    'close-tab': () => tabs.activeId !== null && workspace.closeTab(tabs.activeId),
+    'open-repository': () => void chooseAndOpen(),
+    'clone-repository': () => (cloneOpen = true),
     'toggle-sidebar': () => (sidebarVisible = !sidebarVisible),
     settings: () => (settingsOpen = true),
   };
 
+  const status = $derived.by(() => {
+    if (!repo) return { title: 'Welcome to Headspace!', subtitle: 'Open a repository to start' };
+    const h = repo.info.head;
+    const where = h.unborn
+      ? `${h.branch ?? 'main'} (no commits yet)`
+      : h.detached
+        ? `Detached at ${h.oid?.slice(0, 7)}`
+        : (h.branch ?? '');
+    const counts = [h.ahead ? `${h.ahead}↑` : '', h.behind ? `${h.behind}↓` : ''].filter(Boolean).join(' ');
+    const state = repo.info.state !== 'clean' ? ` · ${repo.info.state} in progress` : '';
+    return { title: repo.title, subtitle: `${where}${counts ? '  ' + counts : ''}${state}` };
+  });
+
   $effect(() => applyTheme(settings.current.appearance.theme, systemDark));
 
   onMount(() => {
-    tabs.openManager();
     void settings.load().catch((e) => (settings.warning = `Could not load settings: ${e}`));
+    void workspace.restore();
 
     const query = systemQuery();
     systemDark = query.matches;
@@ -35,41 +65,59 @@
     query.addEventListener('change', onSystem);
 
     const unlistenMenu = listen<string>('menu', (e) => runCommand(handlers, e.payload));
+    const unlistenRepo = listen<RepoChanged>('repo-changed', (e) => workspace.onRepoChanged(e.payload));
     return () => {
       query.removeEventListener('change', onSystem);
       void unlistenMenu.then((f) => f());
+      void unlistenRepo.then((f) => f());
     };
   });
 </script>
 
 <div class="window">
   {#if sidebarVisible}
-    <Sidebar>
-      {#if tabs.active?.kind === 'manager'}<ManagerSidebar />{/if}
+    <Sidebar width={panes.sidebar}>
+      {#if repo}
+        {#key repo}<RepoSidebar {repo} />{/key}
+      {:else}
+        <ManagerSidebar />
+      {/if}
     </Sidebar>
+    <Splitter axis="x" size={panes.sidebar} min={180} max={480} onchange={(s) => setPane('sidebar', s)} />
   {/if}
   <main class:no-sidebar={!sidebarVisible}>
     <Toolbar
-      title="Welcome to Headspace!"
-      subtitle="Open a repository to start"
-      hasRepo={false}
+      title={status.title}
+      subtitle={status.subtitle}
+      hasRepo={!!repo}
       onQuickLaunch={() => runCommand(handlers, 'quick-launch')}
       onMenu={() => (settingsOpen = true)}
     />
-    <TabBar {tabs} />
-    {#if settings.warning}
+    <TabBar {tabs} onclose={(id) => workspace.closeTab(id)} onchange={() => workspace.persist()} />
+    {#if settings.warning || workspace.message}
       <div class="warning">
-        {settings.warning}
-        <button class="btn" onclick={() => (settings.warning = null)}>Dismiss</button>
+        <span>{settings.warning ?? workspace.message}</span>
+        <button
+          class="btn"
+          onclick={() => {
+            if (settings.warning) settings.warning = null;
+            else workspace.message = null;
+          }}>Dismiss</button
+        >
       </div>
     {/if}
     <section class="content">
-      {#if tabs.active?.kind === 'manager'}<Welcome />{/if}
+      {#if repo}
+        {#key repo}<RepoView {repo} />{/key}
+      {:else}
+        <Welcome onclone={() => (cloneOpen = true)} />
+      {/if}
     </section>
   </main>
 </div>
 
 <SettingsDialog bind:open={settingsOpen} />
+<CloneDialog bind:open={cloneOpen} />
 
 <style>
   .window {
@@ -89,7 +137,7 @@
   .content {
     flex: 1;
     min-height: 0;
-    overflow: auto;
+    overflow: hidden;
   }
   .warning {
     display: flex;
@@ -100,5 +148,7 @@
     font-size: 12px;
     background: color-mix(in srgb, var(--status-conflict) 18%, var(--bg));
     border-bottom: 1px solid var(--border);
+    user-select: text;
+    -webkit-user-select: text;
   }
 </style>

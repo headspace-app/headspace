@@ -1,12 +1,11 @@
-// Open tabs. Phase 0 has only Repository Manager tabs; repository tabs arrive in phase 1.
+// Open tabs: Repository Manager tabs and repository tabs.
+import type { RepoTab } from './repo/repo.svelte';
 
-export type TabKind = 'manager';
+export type Tab =
+  | { id: number; kind: 'manager' }
+  | { id: number; kind: 'repo'; repo: RepoTab };
 
-export interface Tab {
-  id: number;
-  kind: TabKind;
-  title: string;
-}
+export const tabTitle = (t: Tab) => (t.kind === 'manager' ? 'Repository Manager' : t.repo.title);
 
 export class Tabs {
   list = $state<Tab[]>([]);
@@ -17,27 +16,46 @@ export class Tabs {
     return this.list.find((t) => t.id === this.activeId);
   }
 
+  get repos(): RepoTab[] {
+    return this.list.flatMap((t) => (t.kind === 'repo' ? [t.repo] : []));
+  }
+
   openManager(): Tab {
-    const tab: Tab = { id: this.#next++, kind: 'manager', title: 'Repository Manager' };
+    const tab: Tab = { id: this.#next++, kind: 'manager' };
     this.list.push(tab);
     this.activeId = tab.id;
     return tab;
+  }
+
+  /** Show a repository: in place of the active Repository Manager tab, or in a new tab. */
+  addRepo(repo: RepoTab): Tab {
+    const tab: Tab = { id: this.#next++, kind: 'repo', repo };
+    const i = this.list.findIndex((t) => t.id === this.activeId);
+    if (i >= 0 && this.list[i].kind === 'manager') this.list[i] = tab;
+    else this.list.push(tab);
+    this.activeId = tab.id;
+    return tab;
+  }
+
+  findRepo(path: string): Tab | undefined {
+    return this.list.find((t) => t.kind === 'repo' && t.repo.info.path === path);
   }
 
   activate(id: number) {
     if (this.list.some((t) => t.id === id)) this.activeId = id;
   }
 
-  /** Close a tab and select its neighbor. The window always keeps one tab. */
-  close(id: number) {
+  /** Close a tab and select its neighbor; returns the closed tab. The window keeps one tab. */
+  close(id: number): Tab | undefined {
     const i = this.list.findIndex((t) => t.id === id);
-    if (i < 0) return;
-    this.list.splice(i, 1);
+    if (i < 0) return undefined;
+    const [closed] = this.list.splice(i, 1);
     if (this.list.length === 0) {
       this.openManager();
     } else if (this.activeId === id) {
       this.activeId = this.list[Math.min(i, this.list.length - 1)].id;
     }
+    return closed;
   }
 }
 

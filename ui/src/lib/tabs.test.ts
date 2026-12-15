@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { Tabs } from './tabs.svelte';
+import type { RepoTab } from './repo/repo.svelte';
+import { Tabs, tabTitle } from './tabs.svelte';
+
+const fakeRepo = (path: string) => ({ info: { path }, title: path }) as unknown as RepoTab;
 
 describe('Tabs', () => {
   it('opens and activates a manager tab', () => {
     const t = new Tabs();
     const a = t.openManager();
     expect(t.active).toEqual(a);
-    expect(a.title).toBe('Repository Manager');
+    expect(tabTitle(a)).toBe('Repository Manager');
   });
 
   it('selects the neighbor when the active tab closes', () => {
@@ -32,8 +35,21 @@ describe('Tabs', () => {
   it('always keeps one tab open', () => {
     const t = new Tabs();
     const a = t.openManager();
-    t.close(a.id);
+    expect(t.close(a.id)).toEqual(a);
     expect(t.list).toHaveLength(1);
     expect(t.activeId).toBe(t.list[0].id);
+  });
+
+  it('a repository replaces the active manager tab', () => {
+    const t = new Tabs();
+    t.openManager();
+    const r = t.addRepo(fakeRepo('/x'));
+    expect(t.list).toHaveLength(1);
+    expect(t.active).toEqual(r);
+    // From a repository tab, the next one opens alongside.
+    t.addRepo(fakeRepo('/y'));
+    expect(t.list).toHaveLength(2);
+    expect(t.findRepo('/x')).toEqual(r);
+    expect(t.repos.map((r) => r.info.path)).toEqual(['/x', '/y']);
   });
 });

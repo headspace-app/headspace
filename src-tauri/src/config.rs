@@ -14,6 +14,10 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
+    pub fn settings(&self) -> Settings {
+        self.settings.read().clone()
+    }
+
     pub fn load() -> Self {
         let paths = Paths::resolve();
         let LoadedSettings { settings, warning } = match &paths {

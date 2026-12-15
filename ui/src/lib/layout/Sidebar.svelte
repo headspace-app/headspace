@@ -2,10 +2,10 @@
   // Full-height sidebar; the macOS traffic lights sit over its top. Content is per tab kind.
   import type { Snippet } from 'svelte';
 
-  let { children }: { children: Snippet } = $props();
+  let { children, width }: { children: Snippet; width: number } = $props();
 </script>
 
-<aside class="sidebar">
+<aside class="sidebar" style:width="{width}px">
   <div class="titlebar" data-tauri-drag-region></div>
   <div class="content">{@render children()}</div>
 </aside>
@@ -14,10 +14,9 @@
   .sidebar {
     display: flex;
     flex-direction: column;
-    width: 240px;
+    flex: none;
     min-width: 0;
     background: var(--bg-sidebar);
-    border-right: 1px solid var(--border);
   }
   .titlebar {
     height: 52px;

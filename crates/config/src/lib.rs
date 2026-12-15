@@ -5,6 +5,7 @@
 
 mod atomic;
 mod settings;
+mod state;
 
 use std::path::PathBuf;
 
@@ -12,6 +13,7 @@ pub use atomic::write_atomic;
 pub use settings::{
     AppearanceSettings, GitSettings, LoadedSettings, SETTINGS_SCHEMA_VERSION, Settings, Theme,
 };
+pub use state::{AppState, MAX_RECENT, STATE_VERSION};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -23,6 +25,8 @@ pub enum ConfigError {
     },
     #[error("could not serialize: {0}")]
     Toml(#[from] toml::ser::Error),
+    #[error("could not serialize state: {0}")]
+    Json(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Clone)]
@@ -42,5 +46,9 @@ impl Paths {
 
     pub fn settings(&self) -> PathBuf {
         self.dir.join("settings.toml")
+    }
+
+    pub fn state(&self) -> PathBuf {
+        self.dir.join("state.json")
     }
 }

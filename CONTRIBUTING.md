@@ -35,7 +35,12 @@ pnpm test
 ## Project layout
 
 - `src-tauri/`: the app (Tauri commands, menu, window).
-- `crates/`: Rust libraries the app uses (`config`: paths and settings).
+- `crates/`: Rust libraries the app uses:
+  - `config`: paths, settings and remembered state.
+  - `git`: reading repositories with libgit2 and running `git` for changes.
+  - `graph`: the commit graph layout.
+- `scripts/make-big-repo.py <dir>` builds a 100,000-commit repository for performance checks;
+  time it with `cargo run --release -p headspace-git --example bench_history -- <dir>`.
 - `ui/`: the Svelte interface (`ui/src/lib/` holds stores, components and tests).
 - `scripts/`: release helpers (`set-version.mjs`).
 

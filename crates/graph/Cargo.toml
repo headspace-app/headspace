@@ -1,0 +1,11 @@
+[package]
+name = "headspace-graph"
+description = "Commit graph layout: lanes, colors and edges for each row of the commit list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true

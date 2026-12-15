@@ -1,0 +1,30 @@
+// Pane sizes, remembered between launches.
+
+const KEY = 'headspace.panes';
+
+interface Panes {
+  sidebar: number;
+  /** Height of the commit list above the details. */
+  commitList: number;
+  /** Width of file lists next to diffs. */
+  fileList: number;
+}
+
+const defaults: Panes = { sidebar: 240, commitList: 360, fileList: 300 };
+
+function load(): Panes {
+  try {
+    return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+  } catch {
+    return { ...defaults };
+  }
+}
+
+export const panes = $state<Panes>(typeof localStorage === 'undefined' ? { ...defaults } : load());
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+export function setPane(key: keyof Panes, size: number) {
+  panes[key] = size;
+  clearTimeout(timer);
+  timer = setTimeout(() => localStorage.setItem(KEY, JSON.stringify(panes)), 300);
+}

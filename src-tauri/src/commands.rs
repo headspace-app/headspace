@@ -4,6 +4,8 @@ use serde::{Serialize, Serializer};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
+    #[error(transparent)]
+    Git(#[from] headspace_git::Error),
     #[error("{0}")]
     Other(String),
 }
@@ -15,6 +17,15 @@ impl Serialize for CommandError {
 }
 
 pub type CmdResult<T = ()> = Result<T, CommandError>;
+
+/// Run blocking repository work off the async runtime's worker threads.
+pub async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| CommandError::Other(format!("task failed: {e}")))?
+}
 
 #[derive(Debug, Serialize)]
 pub struct AppInfo {

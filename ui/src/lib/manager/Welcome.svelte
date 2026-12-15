@@ -1,6 +1,9 @@
 <script lang="ts">
-  // Repository Manager content before any repository is selected.
+  // Repository Manager content: open or clone a repository.
   import { Download, FolderOpen } from '@lucide/svelte';
+  import { chooseAndOpen } from './actions';
+
+  let { onclone }: { onclone: () => void } = $props();
 </script>
 
 <div class="welcome">
@@ -8,9 +11,8 @@
   <h1>Welcome to Headspace</h1>
   <p>Open a repository to start.</p>
   <div class="actions">
-    <!-- Opening and cloning arrive in phase 1. -->
-    <button class="btn" disabled title="Coming in the next build"><FolderOpen size={14} /> Open…</button>
-    <button class="btn" disabled title="Coming in the next build"><Download size={14} /> Clone…</button>
+    <button class="btn" onclick={() => void chooseAndOpen()}><FolderOpen size={14} /> Open…</button>
+    <button class="btn" onclick={onclone}><Download size={14} /> Clone…</button>
   </div>
 </div>
 

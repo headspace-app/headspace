@@ -1,0 +1,17 @@
+[package]
+name = "headspace-git"
+description = "Repository access: git2 for reading, the git CLI for changes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+git2.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+headspace-graph.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

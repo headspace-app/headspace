@@ -11,6 +11,8 @@ repository = "https://github.com/headspace-app/headspace"
 
 [workspace.dependencies]
 headspace-config = { path = "crates/config" }
+headspace-graph = { path = "crates/graph" }
+headspace-git = { path = "crates/git" }
 
 thiserror = "2"
 tracing = "0.1"
@@ -21,6 +23,10 @@ parking_lot = "0.12"
 toml = "1"
 directories = "6"
 tempfile = "3"
+# Reading only: network operations go through the git CLI, so no TLS/SSH in libgit2.
+git2 = { version = "0.21", default-features = false }
+notify-debouncer-mini = "0.8"
+tauri-plugin-dialog = "2.9"
 
 [profile.release]
 lto = true

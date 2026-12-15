@@ -13,6 +13,10 @@ tauri-build = { version = "2.8", features = [] }
 [dependencies]
 tauri = { version = "2.13", features = [] }
 tauri-plugin-window-state = "2.5"
+tauri-plugin-dialog.workspace = true
+notify-debouncer-mini.workspace = true
+headspace-git.workspace = true
+headspace-graph.workspace = true
 headspace-config.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
