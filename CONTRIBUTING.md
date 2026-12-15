@@ -1,0 +1,44 @@
+# Contributing to Headspace
+
+Thanks for helping improve Headspace. Bug reports, feature ideas, documentation fixes, and code
+changes are all useful.
+
+## Report a problem or suggest a change
+
+Search [existing issues](https://github.com/headspace-app/headspace/issues) before opening a new
+one. For a bug, include your OS version, Headspace version, steps to reproduce, what you expected,
+and what happened. For a larger change, open an issue first so the approach can be discussed.
+
+## Set up for development
+
+Install the Xcode command-line tools, [Rust](https://rustup.rs) 1.85 or later, and Node.js 20 or
+later with Corepack enabled (`corepack enable`), which provides the pnpm version pinned in
+`package.json`. Then run `pnpm install --frozen-lockfile` and `pnpm dev`.
+
+Useful environment variables:
+
+- `HEADSPACE_CONFIG_DIR=…` uses another folder for settings (keeps yours safe).
+- `HEADSPACE_LOG=debug` logs more (`tracing` env-filter syntax).
+
+## Checks
+
+Run these before opening a pull request (CI runs the same):
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+pnpm check
+pnpm test
+```
+
+## Project layout
+
+- `src-tauri/`: the app (Tauri commands, menu, window).
+- `crates/`: Rust libraries the app uses (`config`: paths and settings).
+- `ui/`: the Svelte interface (`ui/src/lib/` holds stores, components and tests).
+- `scripts/`: release helpers (`set-version.mjs`).
+
+## License
+
+By contributing you agree that your contributions are licensed under [GPL-3.0-only](LICENSE).

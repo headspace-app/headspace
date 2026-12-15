@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" fill="none">
+  <defs>
+    
+    <linearGradient id="squircle-bg" x1="256" y1="102" x2="768" y2="922" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#273649" />
+      <stop offset="100%" stop-color="#192330" />
+    </linearGradient>
+
+    
+    <linearGradient id="squircle-border" x1="512" y1="102" x2="512" y2="922" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5B6E87" stop-opacity="0.75" />
+      <stop offset="100%" stop-color="#334357" stop-opacity="0.45" />
+    </linearGradient>
+
+    
+    <linearGradient id="trunk-grad" x1="512" y1="922" x2="512" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB" />
+      <stop offset="45%" stop-color="#1D8FE1" />
+      <stop offset="100%" stop-color="#16B8D8" />
+    </linearGradient>
+
+    
+    <linearGradient id="left-branch-grad" x1="512" y1="774" x2="366" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C8CE0" />
+      <stop offset="55%" stop-color="#16B8C8" />
+      <stop offset="100%" stop-color="#1CD4B8" />
+    </linearGradient>
+
+    
+    <linearGradient id="right-branch-grad" x1="512" y1="620" x2="658" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A84C35" />
+      <stop offset="50%" stop-color="#DF6020" />
+      <stop offset="100%" stop-color="#F97316" />
+    </linearGradient>
+
+    
+    <clipPath id="squircle-clip">
+      <rect x="102" y="102" width="820" height="820" rx="188" />
+    </clipPath>
+  </defs>
+
+  
+  <g clip-path="url(#squircle-clip)">
+    <rect x="102" y="102" width="820" height="820" rx="188" fill="url(#squircle-bg)" />
+
+    
+    <path d="M 512 774 C 512 666, 366 692, 366 576 L 366 500" stroke="url(#left-branch-grad)" stroke-width="26" stroke-linecap="round" />
+
+    
+    <path d="M 512 620 C 512 522, 658 548, 658 446 L 658 372" stroke="url(#right-branch-grad)" stroke-width="26" stroke-linecap="round" />
+
+    
+    <path d="M 512 924 L 512 236" stroke="url(#trunk-grad)" stroke-width="26" stroke-linecap="round" />
+
+    
+    <circle cx="512" cy="774" r="32" fill="#212E3E" stroke="#256BE8" stroke-width="18" />
+
+    
+    <circle cx="512" cy="620" r="32" fill="#212E3E" stroke="#1E8AE0" stroke-width="18" />
+
+    
+    <circle cx="512" cy="436" r="32" fill="#212E3E" stroke="#18A6DC" stroke-width="18" />
+
+    
+    <circle cx="366" cy="500" r="32" fill="#212E3E" stroke="#1CD4B8" stroke-width="18" />
+
+    
+    <circle cx="658" cy="372" r="32" fill="#212E3E" stroke="#F97316" stroke-width="18" />
+
+    
+    <circle cx="512" cy="236" r="46" fill="#16B8D8" />
+    <circle cx="512" cy="236" r="29" fill="#212E3E" />
+    <circle cx="512" cy="236" r="18" fill="#FFFFFF" />
+  </g>
+
+  
+  <rect x="104" y="104" width="816" height="816" rx="186" stroke="url(#squircle-border)" stroke-width="4" />
+</svg>

@@ -1,0 +1,9 @@
+/target/
+node_modules/
+/ui/dist/
+/src-tauri/gen/
+.DS_Store
+/dist/
+# Local only: planning notes and reference screenshots of another app (not ours to publish).
+PLAN.md
+/screenshots/
