@@ -16,8 +16,12 @@
     badge?: Snippet<[T]>;
     /** Folders start collapsed (large trees). */
     collapsed?: boolean;
+    /** Double-click, Enter or Space on a file. */
+    onactivate?: (item: T) => void;
+    /** Right-click on a file (it is selected first). */
+    oncontext?: (item: T) => void;
   }
-  let { items, pathOf, selected, onselect, mode, badge, collapsed = false }: Props = $props();
+  let { items, pathOf, selected, onselect, mode, badge, collapsed = false, onactivate, oncontext }: Props = $props();
 
   const tree = $derived(buildTree(items, pathOf));
   // Remember folders the user closed (or opened, when starting collapsed).
@@ -44,6 +48,14 @@
   });
 
   function keydown(e: KeyboardEvent) {
+    if ((e.key === 'Enter' || e.key === ' ') && onactivate) {
+      const item = rows.find((r) => r.path === selected)?.item;
+      if (item !== undefined) {
+        e.preventDefault();
+        onactivate(item);
+      }
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     const i = rows.findIndex((r) => r.path === selected);
@@ -73,6 +85,13 @@
     tabindex="-1"
     aria-selected={path === selected}
     onmousedown={() => onselect(item)}
+    ondblclick={() => onactivate?.(item)}
+    oncontextmenu={(e) => {
+      if (!oncontext) return;
+      e.preventDefault();
+      onselect(item);
+      oncontext(item);
+    }}
     title={path}
   >
     {#if badge}{@render badge(item)}{/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
   // A repository tab's content: the commit list over the commit details, or Local Changes.
+  import LocalChanges from '../changes/LocalChanges.svelte';
   import CommitDetails from '../commits/CommitDetails.svelte';
   import CommitList from '../commits/CommitList.svelte';
   import { panes, setPane } from '../ui/panes.svelte';
@@ -10,20 +11,56 @@
   let height = $state(800);
 </script>
 
-{#if repo.view === 'changes'}
-  <div class="local">
-    <h2>{repo.changeCount ? `${repo.changeCount.toLocaleString()} changed ${repo.changeCount === 1 ? 'file' : 'files'}` : 'No local changes'}</h2>
-    <p>Staging and committing arrive in the next build.</p>
+<div class="view">
+  {#if repo.notice}
+    <div class="notice" role="alert">
+      <pre>{repo.notice}</pre>
+      <button class="btn small" onclick={() => (repo.notice = null)}>Dismiss</button>
+    </div>
+  {/if}
+  <div class="content">
+    {#if repo.view === 'changes'}
+      <LocalChanges {repo} />
+    {:else}
+      <div class="repo" bind:clientHeight={height}>
+        <div class="list" style:height="{Math.min(panes.commitList, height - 120)}px"><CommitList {repo} /></div>
+        <Splitter axis="y" size={panes.commitList} min={84} max={Math.max(120, height - 120)} onchange={(s) => setPane('commitList', s)} />
+        <div class="details"><CommitDetails {repo} /></div>
+      </div>
+    {/if}
   </div>
-{:else}
-  <div class="repo" bind:clientHeight={height}>
-    <div class="list" style:height="{Math.min(panes.commitList, height - 120)}px"><CommitList {repo} /></div>
-    <Splitter axis="y" size={panes.commitList} min={84} max={Math.max(120, height - 120)} onchange={(s) => setPane('commitList', s)} />
-    <div class="details"><CommitDetails {repo} /></div>
-  </div>
-{/if}
+</div>
 
 <style>
+  .view {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .content {
+    flex: 1;
+    min-height: 0;
+  }
+  .notice {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 8px 12px;
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 10%, var(--bg));
+    border-bottom: 1px solid var(--border);
+  }
+  .notice pre {
+    flex: 1;
+    margin: 0;
+    max-height: 160px;
+    overflow: auto;
+    white-space: pre-wrap;
+    font: 12px/1.5 var(--font-mono);
+    user-select: text;
+    -webkit-user-select: text;
+  }
   .repo {
     height: 100%;
     display: flex;
@@ -36,22 +73,5 @@
   .details {
     flex: 1;
     min-height: 0;
-  }
-  .local {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    color: var(--fg-muted);
-  }
-  .local h2 {
-    margin: 0 0 6px;
-    font-size: 17px;
-    font-weight: 600;
-    color: var(--fg);
-  }
-  .local p {
-    margin: 0;
   }
 </style>

@@ -8,9 +8,13 @@ interface Panes {
   commitList: number;
   /** Width of file lists next to diffs. */
   fileList: number;
+  /** Width of the Local Changes column (file lists and commit box). */
+  changesList: number;
+  /** Share of the Local Changes column given to unstaged files (0–1). */
+  unstagedShare: number;
 }
 
-const defaults: Panes = { sidebar: 240, commitList: 360, fileList: 300 };
+const defaults: Panes = { sidebar: 240, commitList: 360, fileList: 300, changesList: 340, unstagedShare: 0.5 };
 
 function load(): Panes {
   try {

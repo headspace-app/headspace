@@ -54,7 +54,7 @@ pub struct Hunk {
     pub lines: Vec<DiffLine>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LineKind {
     Context,
@@ -97,76 +97,88 @@ impl Repository {
             .ignore_whitespace(opts.ignore_whitespace)
             .interhunk_lines(0);
         let diff = self.commit_diff(&commit, &mut o)?;
-        let (index, delta) = diff
+        let (index, _) = diff
             .deltas()
             .enumerate()
             .find(|(_, d)| describe(d).0 == path)
             .ok_or_else(|| Error::NotFound(format!("{path} is not changed in this commit")))?;
-        let (path, old_path, status) = describe(&delta);
-        let mut out = FileDiff {
-            image: is_image(&path),
-            binary: delta.flags().is_binary(),
-            path,
-            old_path,
-            status,
-            too_large: false,
-            hunks: Vec::new(),
-        };
-        let Some(patch) = git2::Patch::from_diff(&diff, index)? else {
-            return Ok(out);
-        };
-        // libgit2 only knows a file is binary once it has looked at the content.
-        out.binary |= patch.delta().flags().is_binary();
-        if out.binary {
-            return Ok(out);
-        }
-        let total: usize = (0..patch.num_hunks())
-            .map(|h| patch.num_lines_in_hunk(h).unwrap_or(0))
-            .sum();
-        if total > MAX_LINES && !opts.force {
-            out.too_large = true;
-            return Ok(out);
-        }
-        for h in 0..patch.num_hunks() {
-            let (hunk, n) = patch.hunk(h)?;
-            let mut lines: Vec<DiffLine> = Vec::with_capacity(n);
-            for l in 0..n {
-                let line = patch.line_in_hunk(h, l)?;
-                let kind = match line.origin() {
-                    '+' => LineKind::Added,
-                    '-' => LineKind::Deleted,
-                    ' ' => LineKind::Context,
-                    // "\ No newline at end of file" markers belong to the previous line.
-                    '=' | '>' | '<' => {
-                        if let Some(prev) = lines.last_mut() {
-                            prev.no_newline = true;
-                        }
-                        continue;
+        read_file_diff(&diff, index, opts)
+    }
+}
+
+/// The diff of the file at `index` in `diff`, as shown in the UI.
+pub(crate) fn read_file_diff(
+    diff: &git2::Diff,
+    index: usize,
+    opts: DiffOptions,
+) -> Result<FileDiff> {
+    let delta = diff
+        .get_delta(index)
+        .ok_or_else(|| Error::NotFound("the file is no longer changed".into()))?;
+    let (path, old_path, status) = describe(&delta);
+    let mut out = FileDiff {
+        image: is_image(&path),
+        binary: delta.flags().is_binary(),
+        path,
+        old_path,
+        status,
+        too_large: false,
+        hunks: Vec::new(),
+    };
+    let Some(patch) = git2::Patch::from_diff(diff, index)? else {
+        return Ok(out);
+    };
+    // libgit2 only knows a file is binary once it has looked at the content.
+    out.binary |= patch.delta().flags().is_binary();
+    if out.binary {
+        return Ok(out);
+    }
+    let total: usize = (0..patch.num_hunks())
+        .map(|h| patch.num_lines_in_hunk(h).unwrap_or(0))
+        .sum();
+    if total > MAX_LINES && !opts.force {
+        out.too_large = true;
+        return Ok(out);
+    }
+    for h in 0..patch.num_hunks() {
+        let (hunk, n) = patch.hunk(h)?;
+        let mut lines: Vec<DiffLine> = Vec::with_capacity(n);
+        for l in 0..n {
+            let line = patch.line_in_hunk(h, l)?;
+            let kind = match line.origin() {
+                '+' => LineKind::Added,
+                '-' => LineKind::Deleted,
+                ' ' => LineKind::Context,
+                // "\ No newline at end of file" markers belong to the previous line.
+                '=' | '>' | '<' => {
+                    if let Some(prev) = lines.last_mut() {
+                        prev.no_newline = true;
                     }
-                    _ => continue,
-                };
-                let text = String::from_utf8_lossy(line.content());
-                lines.push(DiffLine {
-                    kind,
-                    old: line.old_lineno(),
-                    new: line.new_lineno(),
-                    text: text.trim_end_matches(['\n', '\r']).to_owned(),
-                    changes: Vec::new(),
-                    no_newline: false,
-                });
-            }
-            mark_word_changes(&mut lines);
-            out.hunks.push(Hunk {
-                header: String::from_utf8_lossy(hunk.header()).trim_end().to_owned(),
-                old_start: hunk.old_start(),
-                old_lines: hunk.old_lines(),
-                new_start: hunk.new_start(),
-                new_lines: hunk.new_lines(),
-                lines,
+                    continue;
+                }
+                _ => continue,
+            };
+            let text = String::from_utf8_lossy(line.content());
+            lines.push(DiffLine {
+                kind,
+                old: line.old_lineno(),
+                new: line.new_lineno(),
+                text: text.trim_end_matches(['\n', '\r']).to_owned(),
+                changes: Vec::new(),
+                no_newline: false,
             });
         }
-        Ok(out)
+        mark_word_changes(&mut lines);
+        out.hunks.push(Hunk {
+            header: String::from_utf8_lossy(hunk.header()).trim_end().to_owned(),
+            old_start: hunk.old_start(),
+            old_lines: hunk.old_lines(),
+            new_start: hunk.new_start(),
+            new_lines: hunk.new_lines(),
+            lines,
+        });
     }
+    Ok(out)
 }
 
 /// Pair each run of deleted lines with the added lines right after it (first with first, and

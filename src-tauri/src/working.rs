@@ -1,0 +1,299 @@
+//! Working-copy commands: status, staged and unstaged diffs, staging, discarding,
+//! committing and stashes. Changes run the user's `git`; reads use libgit2.
+
+use std::path::{Component, Path, PathBuf};
+
+use headspace_git::cli::Git;
+use headspace_git::{DiffOptions, FileDiff, FileStatus, LineAction, LineRef, Side, WorkingStatus};
+use tauri::State;
+use tauri::ipc::Response;
+
+use crate::commands::{CmdResult, CommandError, blocking};
+use crate::config::AppConfig;
+use crate::repo::Repos;
+
+/// The repository's working directory, whether it has commits, and the `git` to run.
+fn context(repos: &Repos, config: &AppConfig, id: u32) -> CmdResult<(PathBuf, bool, Git)> {
+    let s = repos.get(id)?;
+    let info = s.repo.lock().info()?;
+    if info.bare {
+        return Err(CommandError::Other(
+            "This repository has no working copy.".into(),
+        ));
+    }
+    let git = Git::new(config.settings().git.executable.as_deref());
+    Ok((info.path, !info.head.unborn, git))
+}
+
+#[tauri::command]
+pub async fn repo_status(repos: State<'_, Repos>, id: u32) -> CmdResult<WorkingStatus> {
+    let s = repos.get(id)?;
+    blocking(move || Ok(s.repo.lock().status()?)).await
+}
+
+#[tauri::command]
+pub async fn repo_working_diff(
+    repos: State<'_, Repos>,
+    id: u32,
+    path: String,
+    staged: bool,
+    options: Option<DiffOptions>,
+) -> CmdResult<FileDiff> {
+    let s = repos.get(id)?;
+    blocking(move || {
+        Ok(s.repo
+            .lock()
+            .working_diff(&path, staged, options.unwrap_or_default())?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_working_bytes(
+    repos: State<'_, Repos>,
+    id: u32,
+    path: String,
+    staged: bool,
+    side: Side,
+) -> CmdResult<Response> {
+    let s = repos.get(id)?;
+    blocking(move || {
+        Ok(Response::new(
+            s.repo.lock().working_bytes(&path, staged, side)?,
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_stage(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    paths: Vec<String>,
+) -> CmdResult {
+    let (dir, _, git) = context(&repos, &config, id)?;
+    blocking(move || Ok(git.stage(&dir, &paths)?)).await
+}
+
+#[tauri::command]
+pub async fn repo_unstage(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    paths: Vec<String>,
+) -> CmdResult {
+    let (dir, has_head, git) = context(&repos, &config, id)?;
+    blocking(move || Ok(git.unstage(&dir, &paths, has_head)?)).await
+}
+
+/// Throw away unstaged changes to whole files; untracked files are deleted.
+#[tauri::command]
+pub async fn repo_discard(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    paths: Vec<String>,
+) -> CmdResult {
+    let (dir, _, git) = context(&repos, &config, id)?;
+    let s = repos.get(id)?;
+    blocking(move || {
+        let status = s.repo.lock().status()?;
+        let untracked: Vec<&String> = paths
+            .iter()
+            .filter(|p| {
+                status
+                    .unstaged
+                    .iter()
+                    .any(|f| &f.path == *p && f.status == FileStatus::Untracked)
+            })
+            .collect();
+        let tracked: Vec<String> = paths
+            .iter()
+            .filter(|p| !untracked.contains(p))
+            .cloned()
+            .collect();
+        if !tracked.is_empty() {
+            git.restore_worktree(&dir, &tracked)?;
+        }
+        for p in untracked {
+            let full = inside(&dir, p)?;
+            std::fs::remove_file(&full)
+                .map_err(|e| CommandError::Other(format!("Could not delete {p}: {e}")))?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// `dir/rel`, refusing paths that would leave `dir`.
+fn inside(dir: &Path, rel: &str) -> CmdResult<PathBuf> {
+    let p = Path::new(rel);
+    if p.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err(CommandError::Other(format!("Refusing to touch {rel}")));
+    }
+    Ok(dir.join(p))
+}
+
+/// Stage, unstage or discard selected lines of one file (whole hunks are all their lines).
+#[tauri::command]
+pub async fn repo_apply_lines(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    path: String,
+    action: LineAction,
+    lines: Vec<LineRef>,
+) -> CmdResult {
+    let (dir, _, git) = context(&repos, &config, id)?;
+    let s = repos.get(id)?;
+    blocking(move || {
+        let Some(patch) = s.repo.lock().partial_patch(&path, action, &lines)? else {
+            return Err(CommandError::Other(
+                "Those lines changed in the meantime. Select them again.".into(),
+            ));
+        };
+        let cached = action != LineAction::Discard;
+        let reverse = action != LineAction::Stage;
+        git.apply(&dir, &patch, cached, reverse)?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_create_commit(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    message: String,
+    amend: bool,
+) -> CmdResult {
+    if message.trim().is_empty() {
+        return Err(CommandError::Other("Enter a commit message.".into()));
+    }
+    let (dir, _, git) = context(&repos, &config, id)?;
+    blocking(move || {
+        git.commit(&dir, &message, amend)
+            .map(drop)
+            .map_err(Into::into)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_head_message(repos: State<'_, Repos>, id: u32) -> CmdResult<String> {
+    let s = repos.get(id)?;
+    blocking(move || Ok(s.repo.lock().head_message()?)).await
+}
+
+#[tauri::command]
+pub async fn repo_stash_save(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    message: String,
+    include_untracked: bool,
+    keep_index: bool,
+) -> CmdResult {
+    let (dir, _, git) = context(&repos, &config, id)?;
+    blocking(move || Ok(git.stash_push(&dir, &message, include_untracked, keep_index)?)).await
+}
+
+#[tauri::command]
+pub async fn repo_stash_apply(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    index: usize,
+    pop: bool,
+) -> CmdResult {
+    let (dir, _, git) = context(&repos, &config, id)?;
+    blocking(move || Ok(git.stash_apply(&dir, index, pop)?)).await
+}
+
+#[tauri::command]
+pub async fn repo_stash_drop(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    index: usize,
+) -> CmdResult {
+    let (dir, _, git) = context(&repos, &config, id)?;
+    blocking(move || Ok(git.stash_drop(&dir, index)?)).await
+}
+
+/// Add a pattern to the repository's top-level `.gitignore`.
+#[tauri::command]
+pub async fn repo_ignore(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    pattern: String,
+) -> CmdResult {
+    let (dir, _, _) = context(&repos, &config, id)?;
+    let pattern = pattern.trim().to_owned();
+    if pattern.is_empty() || pattern.contains('\n') {
+        return Err(CommandError::Other("Enter one pattern.".into()));
+    }
+    blocking(move || {
+        let file = dir.join(".gitignore");
+        let mut text = std::fs::read_to_string(&file).unwrap_or_default();
+        if text.lines().any(|l| l.trim() == pattern) {
+            return Ok(());
+        }
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&pattern);
+        text.push('\n');
+        std::fs::write(&file, text)
+            .map_err(|e| CommandError::Other(format!("Could not write .gitignore: {e}")))
+    })
+    .await
+}
+
+/// Show a file of the repository in Finder.
+#[tauri::command]
+pub async fn repo_reveal(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    path: String,
+) -> CmdResult {
+    let (dir, _, _) = context(&repos, &config, id)?;
+    let full = if path.is_empty() {
+        dir
+    } else {
+        inside(&dir, &path)?
+    };
+    let target = if full.exists() {
+        full
+    } else {
+        full.parent().map(Path::to_path_buf).unwrap_or(full)
+    };
+    std::process::Command::new("open")
+        .arg("-R")
+        .arg(&target)
+        .spawn()
+        .map(drop)
+        .map_err(|e| CommandError::Other(format!("Could not open Finder: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inside;
+    use std::path::Path;
+
+    #[test]
+    fn paths_stay_inside_the_repository() {
+        let d = Path::new("/repo");
+        assert_eq!(
+            inside(d, "src/a.txt").unwrap(),
+            Path::new("/repo/src/a.txt")
+        );
+        assert!(inside(d, "../etc/passwd").is_err());
+        assert!(inside(d, "/etc/passwd").is_err());
+        assert!(inside(d, "a/../../b").is_err());
+    }
+}

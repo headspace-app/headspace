@@ -35,6 +35,7 @@
   --status-deleted: #ff3b30;
   --status-renamed: #0a84ff;
   --status-conflict: #ff9500;
+  --status-untracked: #8e8e93;
   /* Commit graph lanes, in order. */
   --lane-0: #f5a623;
   --lane-1: #e5484d;
@@ -83,6 +84,7 @@
   --status-deleted: #ff453a;
   --status-renamed: #0a84ff;
   --status-conflict: #ff9f0a;
+  --status-untracked: #8e8e93;
   --lane-0: #ffb224;
   --lane-1: #ff6369;
   --lane-2: #4cc38a;
@@ -161,6 +163,12 @@ body,
 }
 :where(.btn):active:not(:disabled) {
   background: var(--bg-active);
+}
+:where(.btn.small) {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: 5px;
 }
 :where(.btn.primary) {
   color: var(--accent-fg);

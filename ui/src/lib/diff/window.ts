@@ -1,12 +1,11 @@
 // Open a file's diff in its own window. The window shares the app's open repositories (they
 // live in Rust), so it only needs the repository id, commit and file.
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
-import type { FileChange } from '../ipc';
+import type { DiffFile, DiffTarget } from './target';
 
 export interface DiffWindowParams {
-  repoId: number;
-  oid: string;
-  file: FileChange;
+  target: DiffTarget;
+  file: DiffFile;
 }
 
 export async function openDiffWindow(params: DiffWindowParams) {
@@ -31,7 +30,7 @@ export function diffWindowParams(search: string): DiffWindowParams | null {
   if (q.get('view') !== 'diff') return null;
   try {
     const p = JSON.parse(q.get('params') ?? '');
-    return typeof p?.repoId === 'number' && typeof p?.oid === 'string' && typeof p?.file?.path === 'string' ? p : null;
+    return typeof p?.target?.repoId === 'number' && typeof p?.file?.path === 'string' ? p : null;
   } catch {
     return null;
   }

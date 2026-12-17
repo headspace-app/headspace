@@ -3,13 +3,13 @@
 import type { DiffLine, Hunk } from '../ipc';
 
 export type SplitRow =
-  | { kind: 'hunk'; header: string }
+  | { kind: 'hunk'; header: string; index: number }
   | { kind: 'line'; left: DiffLine | null; right: DiffLine | null };
 
 export function splitRows(hunks: Hunk[]): SplitRow[] {
   const rows: SplitRow[] = [];
-  for (const h of hunks) {
-    rows.push({ kind: 'hunk', header: h.header });
+  hunks.forEach((h, index) => {
+    rows.push({ kind: 'hunk', header: h.header, index });
     const lines = h.lines;
     let i = 0;
     while (i < lines.length) {
@@ -27,7 +27,7 @@ export function splitRows(hunks: Hunk[]): SplitRow[] {
         rows.push({ kind: 'line', left: dels[k] ?? null, right: adds[k] ?? null });
       }
     }
-  }
+  });
   return rows;
 }
 

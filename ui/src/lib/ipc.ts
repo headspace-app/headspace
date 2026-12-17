@@ -71,11 +71,17 @@ export interface RemoteRefs {
   branches: RemoteBranch[];
 }
 
+export interface Stash {
+  index: number;
+  message: string;
+  oid: string;
+}
+
 export interface Refs {
   branches: BranchRef[];
   remotes: RemoteRefs[];
   tags: { name: string; oid: string }[];
-  stashes: { index: number; message: string; oid: string }[];
+  stashes: Stash[];
   submodules: { name: string; path: string }[];
   worktrees: { name: string; path: string }[];
 }
@@ -118,7 +124,15 @@ export interface Signature {
   offsetMinutes: number;
 }
 
-export type FileStatus = 'added' | 'modified' | 'deleted' | 'renamed' | 'copied' | 'typeChanged';
+export type FileStatus =
+  | 'added'
+  | 'modified'
+  | 'deleted'
+  | 'renamed'
+  | 'copied'
+  | 'typeChanged'
+  | 'untracked'
+  | 'conflicted';
 
 export interface FileChange {
   path: string;
@@ -209,6 +223,48 @@ export function repoClone(url: string, parent: string, name: string, onProgress:
   progress.onmessage = onProgress;
   return invoke<string>('repo_clone', { url, parent, name, progress });
 }
+
+// ---- Working copy (crates/git/src/working.rs, src-tauri/src/working.rs)
+
+export interface StatusFile {
+  path: string;
+  oldPath: string | null;
+  status: FileStatus;
+}
+
+export interface WorkingStatus {
+  unstaged: StatusFile[];
+  staged: StatusFile[];
+}
+
+/** A changed line: deleted lines by old line number, added lines by new line number. */
+export interface LineRef {
+  kind: 'added' | 'deleted';
+  line: number;
+}
+
+export type LineAction = 'stage' | 'unstage' | 'discard';
+
+export const repoStatus = (id: RepoId) => invoke<WorkingStatus>('repo_status', { id });
+export const repoWorkingDiff = (id: RepoId, path: string, staged: boolean, options: DiffOptions) =>
+  invoke<FileDiff>('repo_working_diff', { id, path, staged, options });
+export const repoWorkingBytes = (id: RepoId, path: string, staged: boolean, side: 'old' | 'new') =>
+  invoke<ArrayBuffer>('repo_working_bytes', { id, path, staged, side });
+export const repoStage = (id: RepoId, paths: string[]) => invoke<void>('repo_stage', { id, paths });
+export const repoUnstage = (id: RepoId, paths: string[]) => invoke<void>('repo_unstage', { id, paths });
+export const repoDiscard = (id: RepoId, paths: string[]) => invoke<void>('repo_discard', { id, paths });
+export const repoApplyLines = (id: RepoId, path: string, action: LineAction, lines: LineRef[]) =>
+  invoke<void>('repo_apply_lines', { id, path, action, lines });
+export const repoCreateCommit = (id: RepoId, message: string, amend: boolean) =>
+  invoke<void>('repo_create_commit', { id, message, amend });
+export const repoHeadMessage = (id: RepoId) => invoke<string>('repo_head_message', { id });
+export const repoStashSave = (id: RepoId, message: string, includeUntracked: boolean, keepIndex: boolean) =>
+  invoke<void>('repo_stash_save', { id, message, includeUntracked, keepIndex });
+export const repoStashApply = (id: RepoId, index: number, pop: boolean) =>
+  invoke<void>('repo_stash_apply', { id, index, pop });
+export const repoStashDrop = (id: RepoId, index: number) => invoke<void>('repo_stash_drop', { id, index });
+export const repoIgnore = (id: RepoId, pattern: string) => invoke<void>('repo_ignore', { id, pattern });
+export const repoReveal = (id: RepoId, path: string) => invoke<void>('repo_reveal', { id, path });
 
 export interface RepoChanged {
   id: RepoId;

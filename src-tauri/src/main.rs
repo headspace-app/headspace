@@ -7,6 +7,7 @@ mod menu;
 mod repo;
 mod state;
 mod watcher;
+mod working;
 
 use tauri::Manager;
 use tracing_subscriber::EnvFilter;
@@ -60,6 +61,20 @@ fn main() {
             repo::repo_blob_bytes,
             repo::clone_default_name,
             repo::repo_clone,
+            working::repo_status,
+            working::repo_working_diff,
+            working::repo_working_bytes,
+            working::repo_stage,
+            working::repo_unstage,
+            working::repo_discard,
+            working::repo_apply_lines,
+            working::repo_create_commit,
+            working::repo_head_message,
+            working::repo_stash_save,
+            working::repo_stash_apply,
+            working::repo_stash_drop,
+            working::repo_ignore,
+            working::repo_reveal,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Headspace");

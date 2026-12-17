@@ -50,6 +50,10 @@ pub enum FileStatus {
     Renamed,
     Copied,
     TypeChanged,
+    /// Not tracked by Git yet (working copy only).
+    Untracked,
+    /// Unmerged after a merge, rebase or cherry-pick (working copy only).
+    Conflicted,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -132,7 +136,9 @@ pub(crate) fn describe(delta: &git2::DiffDelta) -> (String, Option<String>, File
     let new = path_of(delta.new_file());
     let old = path_of(delta.old_file());
     let status = match delta.status() {
-        git2::Delta::Added | git2::Delta::Untracked => FileStatus::Added,
+        git2::Delta::Added => FileStatus::Added,
+        git2::Delta::Untracked => FileStatus::Untracked,
+        git2::Delta::Conflicted => FileStatus::Conflicted,
         git2::Delta::Deleted => FileStatus::Deleted,
         git2::Delta::Renamed => FileStatus::Renamed,
         git2::Delta::Copied => FileStatus::Copied,

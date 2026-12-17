@@ -2,7 +2,7 @@
 // and we read in pages as the list scrolls.
 import { SvelteMap } from 'svelte/reactivity';
 import * as ipc from '../ipc';
-import type { CommitDetails, HistoryRow, Refs, RepoId, RepoInfo } from '../ipc';
+import type { CommitDetails, HistoryRow, LineAction, LineRef, Refs, RepoId, RepoInfo, WorkingStatus } from '../ipc';
 
 export const PAGE_SIZE = 200;
 
@@ -26,6 +26,15 @@ export class RepoTab {
   error = $state<string | null>(null);
   /** Incremented to ask the commit list to scroll the selection into view. */
   revealRequest = $state(0);
+  status = $state<WorkingStatus>({ unstaged: [], staged: [] });
+  /** Incremented on every status load, so open working-copy diffs reload. */
+  statusVersion = $state(0);
+  /** A failed operation's message, shown until dismissed. */
+  notice = $state<string | null>(null);
+  /** A git operation is running. */
+  busy = $state(false);
+  /** The commit message being written. */
+  draft = $state({ subject: '', body: '', amend: false, loadedFromHead: false });
 
   #pages = new SvelteMap<number, HistoryRow[]>();
   #loading = new Set<number>();
@@ -43,7 +52,7 @@ export class RepoTab {
   }
 
   async load() {
-    await Promise.all([this.loadRefs(), this.loadChangeCount(), this.loadHistory(false)]);
+    await Promise.all([this.loadRefs(), this.loadStatus(), this.loadHistory(false)]);
     if (this.selectedIndex === null && this.count > 0) await this.selectHead();
   }
 
@@ -55,8 +64,52 @@ export class RepoTab {
     }
   }
 
-  async loadChangeCount() {
-    this.changeCount = await ipc.repoChangeCount(this.id).catch(() => this.changeCount);
+  async loadStatus() {
+    try {
+      const s = await ipc.repoStatus(this.id);
+      this.status = s;
+      this.changeCount = new Set([...s.unstaged, ...s.staged].map((f) => f.path)).size;
+      this.statusVersion++;
+    } catch (e) {
+      this.error = `Could not read the working copy: ${e}`;
+    }
+  }
+
+  // ---- Changes (all refresh what they affect and report failures in `notice`)
+
+  async #run(op: () => Promise<void>, refs = false): Promise<boolean> {
+    this.busy = true;
+    this.notice = null;
+    try {
+      await op();
+      return true;
+    } catch (e) {
+      this.notice = String(e);
+      return false;
+    } finally {
+      this.busy = false;
+      await this.refresh({ refs, files: true });
+    }
+  }
+
+  stage = (paths: string[]) => this.#run(() => ipc.repoStage(this.id, paths));
+  unstage = (paths: string[]) => this.#run(() => ipc.repoUnstage(this.id, paths));
+  discard = (paths: string[]) => this.#run(() => ipc.repoDiscard(this.id, paths));
+  applyLines = (path: string, action: LineAction, lines: LineRef[]) =>
+    this.#run(() => ipc.repoApplyLines(this.id, path, action, lines));
+  commit = (message: string, amend: boolean) => this.#run(() => ipc.repoCreateCommit(this.id, message, amend), true);
+  stashSave = (message: string, includeUntracked: boolean, keepIndex: boolean) =>
+    this.#run(() => ipc.repoStashSave(this.id, message, includeUntracked, keepIndex), true);
+  stashApply = (index: number, pop: boolean) => this.#run(() => ipc.repoStashApply(this.id, index, pop), true);
+  stashDrop = (index: number) => this.#run(() => ipc.repoStashDrop(this.id, index), true);
+  ignore = (pattern: string) => this.#run(() => ipc.repoIgnore(this.id, pattern));
+
+  /** Show a commit that is not in the list (a stash) in the details pane. */
+  async showCommit(oid: string) {
+    this.view = 'commits';
+    this.selectedIndex = null;
+    this.selectedOid = oid;
+    await this.loadDetails(oid);
   }
 
   async loadHistory(reload: boolean) {
@@ -85,7 +138,7 @@ export class RepoTab {
       else if (this.count > 0) await this.selectHead();
       else this.clearSelection();
     }
-    if (change.files) await this.loadChangeCount();
+    if (change.files) await this.loadStatus();
   }
 
   /** A row if its page is loaded; requests the page otherwise. */

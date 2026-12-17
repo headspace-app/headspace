@@ -29,7 +29,7 @@
 <svelte:window onkeydown={keydown} />
 
 <div class="window">
-  <DiffView repoId={params.repoId} oid={params.oid} file={params.file} detached />
+  <DiffView target={params.target} file={params.file} detached />
 </div>
 
 <style>

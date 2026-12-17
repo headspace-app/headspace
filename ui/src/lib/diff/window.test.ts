@@ -3,9 +3,8 @@ import { diffWindowParams } from './window';
 
 describe('diffWindowParams', () => {
   const params = {
-    repoId: 2,
-    oid: 'abc',
-    file: { path: 'a b/ü.txt', oldPath: null, status: 'modified', additions: 1, deletions: 0, binary: false },
+    target: { kind: 'working', repoId: 2, staged: true },
+    file: { path: 'a b/ü.txt', oldPath: null, status: 'modified' },
   };
 
   it('round-trips through the query string', () => {

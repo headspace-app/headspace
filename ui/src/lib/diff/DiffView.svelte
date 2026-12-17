@@ -1,54 +1,51 @@
 <script lang="ts">
-  // The diff of one file in a commit: inline or side by side, with changed words marked, a
-  // strip on the right showing where the changes are, and a button to open it in its own
-  // window.
-  import {
-    ChevronsDownUp,
-    ChevronsUpDown,
-    Columns2,
-    File,
-    Maximize2,
-    ScrollText,
-    Space,
-    TextWrap,
-  } from '@lucide/svelte';
-  import * as ipc from '../ipc';
-  import type { DiffLine, FileChange, FileDiff } from '../ipc';
+  // The diff of one file: inline or side by side, with changed words marked, a strip on the
+  // right showing where the changes are, and a button to open it in its own window.
+  //
+  // For working-copy diffs with `actions`, hunks get Stage/Unstage/Discard buttons and lines
+  // can be selected by clicking or dragging over their line numbers (Shift extends).
+  import { ChevronsDownUp, ChevronsUpDown, Columns2, File, Maximize2, ScrollText, Space, TextWrap } from '@lucide/svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import type { DiffLine, FileDiff, Hunk, LineAction, LineRef } from '../ipc';
   import Code from './Code.svelte';
   import ImageDiff from './ImageDiff.svelte';
   import { diffPrefs, saveDiffPrefs, stepContext } from './prefs.svelte';
   import { splitRows } from './split';
+  import { loadDiff, type DiffFile, type DiffTarget } from './target';
   import { openDiffWindow } from './window';
 
   interface Props {
-    repoId: number;
-    oid: string;
-    file: FileChange;
+    target: DiffTarget;
+    file: DiffFile;
     /** Grow with the content instead of scrolling (inline diffs in the Commit tab). */
     auto?: boolean;
     header?: boolean;
     /** Shown in its own window: no button to open another. */
     detached?: boolean;
+    /** Hunk and line actions (working-copy diffs). */
+    onaction?: (action: LineAction, lines: LineRef[]) => Promise<void>;
+    /** Change to reload (after the file changed on disk or in the index). */
+    version?: number;
   }
-  let { repoId, oid, file, auto = false, header = true, detached = false }: Props = $props();
+  let { target, file, auto = false, header = true, detached = false, onaction, version = 0 }: Props = $props();
 
   let diff = $state<FileDiff | null>(null);
   let error = $state<string | null>(null);
   let force = $state(false);
   let body = $state<HTMLDivElement>();
+  let busy = $state(false);
 
   $effect(() => {
-    // Reload when the file or the options that change the diff itself change.
-    const args = [repoId, oid, file.path, diffPrefs.context, diffPrefs.ignoreWhitespace, force] as const;
+    // Reload when the file, its source or the options that change the diff itself change.
+    const args = [target, file.path, diffPrefs.context, diffPrefs.ignoreWhitespace, force, version] as const;
     let stale = false;
     error = null;
-    ipc
-      .repoFileDiff(args[0], args[1], args[2], {
-        context: args[3],
-        ignoreWhitespace: args[4],
-        force: args[5],
+    loadDiff(args[0], args[1], { context: args[2], ignoreWhitespace: args[3], force: args[4] })
+      .then((d) => {
+        if (stale) return;
+        diff = d;
+        selection.clear();
       })
-      .then((d) => !stale && (diff = d))
       .catch((e) => !stale && ((diff = null), (error = String(e))));
     return () => (stale = true);
   });
@@ -86,8 +83,82 @@
     return out;
   });
 
-  function set<K extends keyof typeof diffPrefs>(key: K, value: (typeof diffPrefs)[K]) {
-    diffPrefs[key] = value;
+  // ---- Hunk and line actions
+
+  const staged = $derived(target.kind === 'working' && target.staged);
+  /** Which actions apply to this file's hunks and lines. */
+  const lineActions = $derived.by((): LineAction[] => {
+    if (!onaction || target.kind !== 'working' || !diff || diff.binary) return [];
+    const whole = file.status === 'added' || file.status === 'deleted' || file.status === 'conflicted';
+    if (target.staged) return whole ? [] : ['unstage'];
+    if (file.status === 'untracked') return ['stage'];
+    return whole ? [] : ['stage', 'discard'];
+  });
+
+  const selection = new SvelteSet<string>();
+  let anchor: { line: DiffLine; order: DiffLine[] } | null = null;
+  let dragging = false;
+
+  const ref = (l: DiffLine): LineRef | null =>
+    l.kind === 'added' && l.new !== null ? { kind: 'added', line: l.new }
+    : l.kind === 'deleted' && l.old !== null ? { kind: 'deleted', line: l.old }
+    : null;
+  const key = (r: LineRef) => `${r.kind}:${r.line}`;
+  const changed = (h: Hunk) => h.lines.filter((l) => l.kind !== 'context');
+  const selectedIn = (h: Hunk) => changed(h).filter((l) => selection.has(key(ref(l)!)));
+
+  /** All changed lines in display order, for range selection. */
+  const order = $derived(diff ? diff.hunks.flatMap(changed) : []);
+
+  function selectRange(from: DiffLine, to: DiffLine) {
+    const a = order.indexOf(from);
+    const b = order.indexOf(to);
+    if (a < 0 || b < 0) return;
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) selection.add(key(ref(order[i])!));
+  }
+
+  function gutterDown(e: MouseEvent, l: DiffLine) {
+    if (!lineActions.length || l.kind === 'context') return;
+    e.preventDefault();
+    const k = key(ref(l)!);
+    if (e.shiftKey && anchor) {
+      selectRange(anchor.line, l);
+    } else if (e.metaKey) {
+      if (selection.has(k)) selection.delete(k);
+      else selection.add(k);
+      anchor = { line: l, order };
+    } else {
+      selection.clear();
+      selection.add(k);
+      anchor = { line: l, order };
+    }
+    dragging = true;
+  }
+
+  function gutterEnter(l: DiffLine) {
+    if (dragging && anchor && l.kind !== 'context') selectRange(anchor.line, l);
+  }
+
+  const labels: Record<LineAction, [string, string]> = {
+    stage: ['Stage Hunk', 'Stage Lines'],
+    unstage: ['Unstage Hunk', 'Unstage Lines'],
+    discard: ['Discard Hunk…', 'Discard Lines…'],
+  };
+
+  async function run(action: LineAction, h: Hunk) {
+    const picked = selectedIn(h);
+    const lines = (picked.length ? picked : changed(h)).map((l) => ref(l)!);
+    if (!onaction || lines.length === 0) return;
+    busy = true;
+    try {
+      await onaction(action, lines);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function set<K extends keyof typeof diffPrefs>(k: K, value: (typeof diffPrefs)[K]) {
+    diffPrefs[k] = value;
     saveDiffPrefs();
   }
 
@@ -96,25 +167,50 @@
   let windowError = $state<string | null>(null);
   function openWindow() {
     windowError = null;
-    openDiffWindow({ repoId, oid, file: $state.snapshot(file) }).catch(
+    openDiffWindow({ target: $state.snapshot(target), file: $state.snapshot(file) }).catch(
       (e) => (windowError = `Could not open a window: ${e}`),
     );
   }
 </script>
 
+<svelte:window onmouseup={() => (dragging = false)} />
+
 {#snippet line(l: DiffLine | null, side: 'old' | 'new' | 'both')}
   {#if l === null}
     <div class="ln filler"><span class="no"></span><span class="code"></span></div>
   {:else}
-    <div class="ln {l.kind}">
-      {#if side !== 'new'}<span class="no">{num(l.old)}</span>{/if}
-      {#if side !== 'old'}<span class="no">{num(l.new)}</span>{/if}
+    {@const r = ref(l)}
+    <div class="ln {l.kind}" class:picked={r !== null && selection.has(key(r))}>
+      <span
+        class="gutter"
+        class:selectable={lineActions.length > 0 && l.kind !== 'context'}
+        role="presentation"
+        onmousedown={(e) => gutterDown(e, l)}
+        onmouseenter={() => gutterEnter(l)}
+      >
+        {#if side !== 'new'}<span class="no">{num(l.old)}</span>{/if}
+        {#if side !== 'old'}<span class="no">{num(l.new)}</span>{/if}
+      </span>
       <span class="code"><Code text={l.text} changes={l.changes} />{#if l.noNewline}<span class="eof" title="No newline at end of file">⏎̸</span>{/if}</span>
     </div>
   {/if}
 {/snippet}
 
-<div class="diff" class:auto class:wrap={diffPrefs.wrap} style:--digits={digits}>
+{#snippet hunkHead(h: Hunk, showActions: boolean)}
+  <div class="hunk">
+    <span class="hunk-text">{h.header}</span>
+    {#if showActions && lineActions.length}
+      {@const some = selectedIn(h).length > 0}
+      <span class="hunk-actions">
+        {#each lineActions as a (a)}
+          <button class="btn small" class:danger={a === 'discard'} disabled={busy} onclick={() => run(a, h)}>{labels[a][some ? 1 : 0]}</button>
+        {/each}
+      </span>
+    {/if}
+  </div>
+{/snippet}
+
+<div class="diff" class:auto class:wrap={diffPrefs.wrap} class:staged style:--digits={digits}>
   {#if header}
     <header>
       <span class="path" title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}>
@@ -144,20 +240,20 @@
       {:else if !diff}
         <p class="note">Loading…</p>
       {:else if diff.image}
-        <ImageDiff {repoId} {oid} {file} />
+        <ImageDiff {target} {file} />
       {:else if diff.binary}
         <p class="note">Binary file not shown.</p>
       {:else if diff.tooLarge}
         <p class="note">This diff is large. <button class="btn" onclick={() => (force = true)}>Show Diff</button></p>
       {:else if diff.hunks.length === 0}
         <p class="note">
-          {#if file.status === 'renamed' || file.status === 'copied'}The file was {file.status} without changes.{:else if diffPrefs.ignoreWhitespace}Only whitespace changed.{:else}No changes to show.{/if}
+          {#if file.status === 'renamed' || file.status === 'copied'}The file was {file.status} without changes.{:else if diffPrefs.ignoreWhitespace}Only whitespace changed.{:else if file.status === 'untracked' || file.status === 'added'}The file is empty.{:else}No changes to show.{/if}
         </p>
       {:else if diffPrefs.split}
         <div class="rows split">
           {#each split as r, i (i)}
             {#if r.kind === 'hunk'}
-              <div class="hunk">{r.header}</div><div class="hunk">{r.header}</div>
+              {@render hunkHead(diff.hunks[r.index], false)}{@render hunkHead(diff.hunks[r.index], true)}
             {:else}
               {@render line(r.left, 'old')}{@render line(r.right, 'new')}
             {/if}
@@ -166,7 +262,7 @@
       {:else}
         <div class="rows">
           {#each diff.hunks as h, hi (hi)}
-            <div class="hunk">{h.header}</div>
+            {@render hunkHead(h, true)}
             {#each h.lines as l, li (li)}{@render line(l, 'both')}{/each}
           {/each}
         </div>
@@ -271,28 +367,36 @@
     grid-template-columns: 1fr 1fr;
     min-width: 0;
   }
-  .split .ln {
+  .split .ln,
+  .split .hunk {
     min-width: 0;
     overflow: hidden;
   }
-  .split .ln:nth-child(odd) {
+  .split > :nth-child(odd) {
     border-right: 1px solid var(--border);
   }
   .ln {
     display: flex;
     min-height: 20px;
   }
-  .no {
+  .gutter {
     flex: none;
+    display: flex;
+    border-right: 1px solid var(--border);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .gutter.selectable {
+    cursor: pointer;
+  }
+  .gutter.selectable:hover {
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+  }
+  .no {
     width: calc(var(--digits) * 1ch + 12px);
     padding-right: 6px;
     text-align: right;
     color: var(--fg-faint);
-    user-select: none;
-    -webkit-user-select: none;
-  }
-  .ln .no:last-of-type {
-    border-right: 1px solid var(--border);
   }
   .code {
     flex: 1;
@@ -312,21 +416,55 @@
     background: var(--diff-del-bg);
     --word: var(--diff-del-word);
   }
+  /* Selected lines: an accent bar in the gutter and a stronger tint. */
+  .ln.picked .gutter {
+    color: var(--accent-fg);
+    background: var(--accent);
+  }
+  .ln.picked .gutter .no {
+    color: inherit;
+  }
+  .ln.picked.added {
+    background: var(--diff-add-word);
+  }
+  .ln.picked.deleted {
+    background: var(--diff-del-word);
+  }
   .filler {
     background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--bg-hover) 4px 6px);
   }
   .hunk {
-    padding: 2px 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    padding: 0 8px 0 12px;
     color: var(--diff-hunk);
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+    font-family: var(--font-mono);
+  }
+  .hunk-text {
+    flex: 1;
+    min-width: 0;
     white-space: pre;
     overflow: hidden;
     text-overflow: ellipsis;
-    border-top: 1px solid var(--border);
-    background: var(--bg);
+  }
+  .hunk-actions {
+    flex: none;
+    display: flex;
+    gap: 4px;
+    font-family: var(--font-ui);
+    user-select: none;
+    -webkit-user-select: none;
   }
   .hunk:first-child,
   .split .hunk:nth-child(2) {
     border-top: none;
+  }
+  .btn.danger {
+    color: var(--danger);
   }
   .eof {
     margin-left: 4px;

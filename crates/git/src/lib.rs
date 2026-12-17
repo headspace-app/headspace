@@ -12,6 +12,7 @@ mod diff;
 mod history;
 mod refs;
 mod tree;
+mod working;
 
 use std::path::{Path, PathBuf};
 
@@ -22,6 +23,7 @@ pub use diff::{DiffLine, DiffOptions, FileDiff, Hunk, LineKind, word_ranges};
 pub use history::{CommitSummary, History, RefLabel, RefLabelKind};
 pub use refs::{BranchRef, Refs, RemoteBranch, RemoteRefs, Stash, Submodule, Tag, Worktree};
 pub use tree::{Blob, BlobContent};
+pub use working::{LineAction, LineRef, Side, StatusFile, WorkingStatus};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -152,11 +154,11 @@ impl Repository {
         if self.repo.is_bare() {
             return Ok(0);
         }
-        let mut opts = git2::StatusOptions::new();
-        opts.include_untracked(true)
-            .recurse_untracked_dirs(true)
-            .exclude_submodules(false);
-        Ok(self.repo.statuses(Some(&mut opts))?.len())
+        let s = self.status()?;
+        let mut paths: std::collections::HashSet<&str> =
+            s.unstaged.iter().map(|f| f.path.as_str()).collect();
+        paths.extend(s.staged.iter().map(|f| f.path.as_str()));
+        Ok(paths.len())
     }
 
     pub(crate) fn oid(s: &str) -> Result<git2::Oid> {

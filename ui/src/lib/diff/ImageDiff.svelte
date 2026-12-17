@@ -1,10 +1,9 @@
 <script lang="ts">
   // Old and new versions of an image side by side, with sizes.
   import { fileSize } from '../format';
-  import * as ipc from '../ipc';
-  import type { FileChange } from '../ipc';
+  import { loadBytes, type DiffFile, type DiffTarget } from './target';
 
-  let { repoId, oid, file }: { repoId: number; oid: string; file: FileChange } = $props();
+  let { target, file }: { target: DiffTarget; file: DiffFile } = $props();
 
   interface Side {
     url: string;
@@ -25,7 +24,7 @@
   }
 
   async function load(side: 'old' | 'new', path: string): Promise<Side> {
-    const buf = await ipc.repoBlobBytes(repoId, oid, path, side);
+    const buf = await loadBytes(target, path, side);
     const url = URL.createObjectURL(new Blob([buf], { type: mime(path) }));
     const img = new Image();
     img.src = url;
@@ -34,12 +33,13 @@
   }
 
   $effect(() => {
+    void target;
     const f = file;
     let cancelled = false;
     old = next = null;
     error = null;
     const tasks: Promise<void>[] = [];
-    if (f.status !== 'added') tasks.push(load('old', f.oldPath ?? f.path).then((s) => void (cancelled ? 0 : (old = s))));
+    if (f.status !== 'added' && f.status !== 'untracked') tasks.push(load('old', f.oldPath ?? f.path).then((s) => void (cancelled ? 0 : (old = s))));
     if (f.status !== 'deleted') tasks.push(load('new', f.path).then((s) => void (cancelled ? 0 : (next = s))));
     Promise.all(tasks).catch((e) => (error = String(e)));
     return () => {
@@ -68,7 +68,7 @@
   {#if error}
     <p class="error">{error}</p>
   {:else}
-    {#if file.status !== 'added'}{@render pane('Old', 'old', old, 'Loading…')}{/if}
+    {#if file.status !== 'added' && file.status !== 'untracked'}{@render pane('Old', 'old', old, 'Loading…')}{/if}
     {#if file.status !== 'deleted'}{@render pane('New', 'new', next, 'Loading…')}{/if}
   {/if}
 </div>

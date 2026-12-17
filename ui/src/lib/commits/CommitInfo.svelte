@@ -88,7 +88,7 @@
           {#if !f.binary}<span class="stats"><span class="add">+{f.additions}</span> <span class="del">−{f.deletions}</span></span>{/if}
         </button>
         {#if expanded.has(f.path)}
-          <div class="inline-diff"><DiffView repoId={repo.id} oid={details.oid} file={f} auto header={false} /></div>
+          <div class="inline-diff"><DiffView target={{ kind: 'commit', repoId: repo.id, oid: details.oid }} file={f} auto header={false} /></div>
         {/if}
       </div>
     {/each}

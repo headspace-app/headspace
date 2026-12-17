@@ -17,7 +17,9 @@
   } from '@lucide/svelte';
   import type { Component, Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import type { BranchRef, RemoteBranch } from '../ipc';
+  import type { BranchRef, RemoteBranch, Stash } from '../ipc';
+  import { confirmDanger } from '../ui/confirm';
+  import { popup } from '../ui/menu';
   import { buildTree, type TreeNode } from '../tree';
   import { workspace } from '../workspace.svelte';
   import type { RepoTab } from './repo.svelte';
@@ -53,6 +55,20 @@
   const sectionOpen = (key: string) => !!q || !closedSections.has(key);
   const folderOpen = (key: string) => !!q || !closedFolders.has(key);
 
+  function stashMenu(s: Stash) {
+    void popup([
+      { label: 'Apply Stash', action: () => void repo.stashApply(s.index, false) },
+      { label: 'Pop Stash', action: () => void repo.stashApply(s.index, true) },
+      'separator',
+      {
+        label: 'Delete Stash…',
+        action: async () => {
+          if (await confirmDanger(`Delete the stash “${s.message}”? This can't be undone.`, 'Delete')) await repo.stashDrop(s.index);
+        },
+      },
+    ]);
+  }
+
   function joinPath(base: string, rel: string) {
     return rel.startsWith('/') ? rel : `${base.replace(/\/$/, '')}/${rel}`;
   }
@@ -76,7 +92,7 @@
   </div>
 {/snippet}
 
-{#snippet item(depth: number, icon: Component, label: string, oid: string | null, opts: { current?: boolean; hint?: string; title?: string; onclick?: () => void })}
+{#snippet item(depth: number, icon: Component, label: string, oid: string | null, opts: { current?: boolean; hint?: string; title?: string; onclick?: () => void; oncontext?: () => void })}
   {@const Icon = icon}
   <button
     class="item"
@@ -84,6 +100,11 @@
     style:padding-left="{18 + depth * 14}px"
     title={opts.title ?? label}
     onclick={opts.onclick ?? (() => oid && void repo.selectOid(oid))}
+    oncontextmenu={(e) => {
+      if (!opts.oncontext) return;
+      e.preventDefault();
+      opts.oncontext();
+    }}
   >
     {#if opts.current}<Check size={14} strokeWidth={3} class="current" />{:else}<Icon size={14} strokeWidth={1.6} />{/if}
     <span class="label" class:bold={opts.current}>{label}</span>
@@ -163,7 +184,11 @@
 
   {#if stashes.length}
     {#snippet stashBody()}
-      {#each stashes as s (s.oid)}{@render item(0, Archive, s.message, null, { title: `stash@{${s.index}}: ${s.message}`, onclick: () => {} })}{/each}
+      {#each stashes as s (s.oid)}{@render item(0, Archive, s.message, s.oid, {
+        title: `stash@{${s.index}}: ${s.message}`,
+        onclick: () => void repo.showCommit(s.oid),
+        oncontext: () => stashMenu(s),
+      })}{/each}
     {/snippet}
     {@render section('stashes', 'Stashes', stashes.length, stashBody)}
   {/if}

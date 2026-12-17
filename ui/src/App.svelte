@@ -7,6 +7,7 @@
   import TabBar from './lib/layout/TabBar.svelte';
   import Toolbar from './lib/layout/Toolbar.svelte';
   import { chooseAndOpen } from './lib/manager/actions';
+  import StashDialog from './lib/changes/StashDialog.svelte';
   import CloneDialog from './lib/manager/CloneDialog.svelte';
   import ManagerSidebar from './lib/manager/ManagerSidebar.svelte';
   import Welcome from './lib/manager/Welcome.svelte';
@@ -23,6 +24,7 @@
   let sidebarVisible = $state(true);
   let settingsOpen = $state(false);
   let cloneOpen = $state(false);
+  let stashOpen = $state(false);
   let systemDark = $state(false);
 
   const active = $derived(tabs.active);
@@ -92,6 +94,7 @@
       hasRepo={!!repo}
       onQuickLaunch={() => runCommand(handlers, 'quick-launch')}
       onMenu={() => (settingsOpen = true)}
+      onStash={() => (stashOpen = true)}
     />
     <TabBar {tabs} onclose={(id) => workspace.closeTab(id)} onchange={() => workspace.persist()} />
     {#if settings.warning || workspace.message}
@@ -118,6 +121,7 @@
 
 <SettingsDialog bind:open={settingsOpen} />
 <CloneDialog bind:open={cloneOpen} />
+<StashDialog bind:open={stashOpen} {repo} />
 
 <style>
   .window {

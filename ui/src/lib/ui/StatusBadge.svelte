@@ -11,6 +11,8 @@
     renamed: { glyph: '→', color: 'var(--status-renamed)', label: 'Renamed' },
     copied: { glyph: '⧉', color: 'var(--status-renamed)', label: 'Copied' },
     typeChanged: { glyph: 'T', color: 'var(--status-modified)', label: 'Type changed' },
+    untracked: { glyph: '?', color: 'var(--status-untracked)', label: 'Untracked' },
+    conflicted: { glyph: '!', color: 'var(--status-conflict)', label: 'Conflict' },
   };
 </script>
 

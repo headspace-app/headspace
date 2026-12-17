@@ -26,7 +26,7 @@ use crate::watcher::{self, RepoWatcher};
 const MAX_PAGE: usize = 2_000;
 
 pub struct Session {
-    repo: Mutex<Repository>,
+    pub(crate) repo: Mutex<Repository>,
     history: RwLock<Option<Arc<History>>>,
     _watcher: Mutex<Option<RepoWatcher>>,
 }
@@ -38,7 +38,7 @@ pub struct Repos {
 }
 
 impl Repos {
-    fn get(&self, id: u32) -> CmdResult<Arc<Session>> {
+    pub(crate) fn get(&self, id: u32) -> CmdResult<Arc<Session>> {
         self.sessions
             .read()
             .get(&id)

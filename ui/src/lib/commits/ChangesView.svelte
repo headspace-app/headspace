@@ -48,7 +48,7 @@
     <Splitter axis="x" size={panes.fileList} min={160} max={700} onchange={(s) => setPane('fileList', s)} />
     <div class="diff">
       {#if selected}
-        {#key details.oid}<DiffView repoId={repo.id} oid={details.oid} file={selected} />{/key}
+        {#key details.oid}<DiffView target={{ kind: 'commit', repoId: repo.id, oid: details.oid }} file={selected} />{/key}
       {/if}
     </div>
   </div>

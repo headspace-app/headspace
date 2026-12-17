@@ -5,7 +5,6 @@
     Archive,
     ArrowDownToLine,
     ArrowUpFromLine,
-    ChevronDown,
     Command,
     Ellipsis,
     GitBranchPlus,
@@ -21,8 +20,9 @@
     hasRepo: boolean;
     onQuickLaunch: () => void;
     onMenu: () => void;
+    onStash: () => void;
   }
-  let { title, subtitle, hasRepo, onQuickLaunch, onMenu }: Props = $props();
+  let { title, subtitle, hasRepo, onQuickLaunch, onMenu, onStash }: Props = $props();
 </script>
 
 <header class="toolbar" data-tauri-drag-region>
@@ -39,8 +39,8 @@
     <button class="tool" disabled={!hasRepo} title="Push">
       <ArrowUpFromLine size={18} strokeWidth={1.6} /><span>Push</span>
     </button>
-    <button class="tool" disabled={!hasRepo} title="Stash">
-      <span class="with-menu"><Archive size={18} strokeWidth={1.6} /><ChevronDown size={11} /></span>
+    <button class="tool" disabled={!hasRepo} title="Stash local changes" onclick={onStash}>
+      <Archive size={18} strokeWidth={1.6} />
       <span>Stash</span>
     </button>
   </div>
@@ -113,11 +113,6 @@
   }
   .tool:disabled {
     opacity: 0.4;
-  }
-  .with-menu {
-    display: flex;
-    align-items: center;
-    gap: 1px;
   }
   .status {
     flex: 0 1 420px;
