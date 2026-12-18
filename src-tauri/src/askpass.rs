@@ -199,12 +199,16 @@ fn random_token() -> String {
 fn serve(askpass: &Askpass, token: &str, stream: impl Read + Write) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream);
     let (mut got, mut prompt) = (String::new(), String::new());
+    // Read the whole request before answering, even with a wrong token: on Windows, closing
+    // a socket with unread data resets the connection instead of closing it.
     reader.read_line(&mut got)?;
-    if got.trim_end() != token {
-        return Ok(());
-    }
     reader.read_line(&mut prompt)?;
-    let reply = match askpass.ask(&prompt) {
+    let answer = if got.trim_end() == token {
+        askpass.ask(&prompt)
+    } else {
+        None
+    };
+    let reply = match answer {
         Some(a) => format!("OK {a}\n"),
         None => "CANCEL\n".to_owned(),
     };
