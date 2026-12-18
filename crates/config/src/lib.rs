@@ -39,8 +39,10 @@ impl Paths {
         if let Some(dir) = std::env::var_os("HEADSPACE_CONFIG_DIR") {
             return Some(Self { dir: dir.into() });
         }
+        // ~/Library/Application Support/Headspace on macOS, %APPDATA%\Headspace on Windows,
+        // $XDG_CONFIG_HOME/Headspace (~/.config/Headspace) on Linux.
         directories::BaseDirs::new().map(|b| Self {
-            dir: b.data_dir().join("Headspace"),
+            dir: b.config_dir().join("Headspace"),
         })
     }
 

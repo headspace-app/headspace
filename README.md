@@ -12,11 +12,14 @@ runs in Rust (libgit2 for reading, your own `git` for changes, so hooks, credent
 signing behave exactly as in the terminal), and the commit graph is computed in Rust and streamed
 to the UI so large repositories stay smooth.
 
-Headspace is in early development. macOS comes first; Windows and Linux follow.
+Headspace is in early development. It runs on macOS, Windows and Linux.
 
 ## Development
 
-Install the Xcode command-line tools, [Rust](https://rustup.rs) 1.85 or later, and Node.js 20 or
+Install the platform's build tools (macOS: the Xcode command-line tools; Windows: the Visual
+Studio C++ build tools and WebView2, which Windows 11 has; Linux: see the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), e.g. `libwebkit2gtk-4.1-dev`),
+git, [Rust](https://rustup.rs) 1.85 or later, and Node.js 20 or
 later with [pnpm](https://pnpm.io). Then run:
 
 ```sh

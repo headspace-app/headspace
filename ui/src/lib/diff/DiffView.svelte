@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { primaryModifier } from '../accelerator';
   // The diff of one file: inline or side by side, with changed words marked, a strip on the
   // right showing where the changes are, and a button to open it in its own window.
   //
@@ -123,7 +124,7 @@
     const k = key(ref(l)!);
     if (e.shiftKey && anchor) {
       selectRange(anchor.line, l);
-    } else if (e.metaKey) {
+    } else if (primaryModifier(e)) {
       if (selection.has(k)) selection.delete(k);
       else selection.add(k);
       anchor = { line: l, order };

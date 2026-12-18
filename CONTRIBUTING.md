@@ -11,7 +11,10 @@ and what happened. For a larger change, open an issue first so the approach can 
 
 ## Set up for development
 
-Install the Xcode command-line tools, [Rust](https://rustup.rs) 1.85 or later, and Node.js 20 or
+Install the platform's build tools (macOS: the Xcode command-line tools; Windows: the Visual
+Studio C++ build tools and WebView2, which Windows 11 has; Linux: see the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), e.g. `libwebkit2gtk-4.1-dev`),
+git, [Rust](https://rustup.rs) 1.85 or later, and Node.js 20 or
 later with Corepack enabled (`corepack enable`), which provides the pnpm version pinned in
 `package.json`. Then run `pnpm install --frozen-lockfile` and `pnpm dev`.
 

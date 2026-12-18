@@ -4,8 +4,10 @@
 mod askpass;
 mod commands;
 mod config;
+#[cfg(target_os = "macos")]
 mod menu;
 mod ops;
+mod platform;
 mod repo;
 mod state;
 mod watcher;
@@ -26,7 +28,16 @@ fn main() {
         )
         .init();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // macOS has a menu bar; on Windows and Linux the same commands are in the title bar's
+    // menu button and bound as shortcuts in the UI (a native menu bar there would sit inside
+    // the frameless window).
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(menu::build)
+        .on_menu_event(|app, event| menu::forward_event(app, event.id().as_ref()));
+
+    builder
         .plugin(
             // Only the main window's size and position are remembered; diff windows each get
             // a new label and would otherwise pile up in the saved state.
@@ -39,19 +50,21 @@ fn main() {
         .manage(state::StateStore::load())
         .manage(repo::Repos::default())
         .setup(|app| {
-            app.manage(askpass::Askpass::new(app.handle().clone()));
+            let handle = app.handle().clone();
+            app.manage(askpass::Askpass::new(move |p| {
+                tauri::Emitter::emit(&handle, "askpass", p).is_ok()
+            }));
             Ok(())
         })
-        .menu(menu::build)
         // Diff windows belong to the main window: closing it quits the app.
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 window.app_handle().exit(0);
             }
         })
-        .on_menu_event(|app, event| menu::forward_event(app, event.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::git_check,
             config::settings_get,
             config::settings_save,
             state::state_get,

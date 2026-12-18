@@ -1,6 +1,9 @@
 <script lang="ts">
   // Preferences: appearance and the terminal app. More arrive with the features they
   // configure (the full Preferences window is planned for phase 7).
+  import { withShortcut } from '../accelerator';
+  import { acceleratorOf } from '../commands';
+  import { DEFAULT_TERMINAL, platform, TERMINALS } from '../platform';
   import { settings, type ThemeSetting } from '../settings.svelte';
 
   let { open = $bindable(false) }: { open: boolean } = $props();
@@ -18,17 +21,28 @@
     { value: 'dark', label: 'Dark' },
   ];
 
-  /** Apps that open a folder with `open -a <app> <folder>`. */
-  const terminals = ['Terminal', 'iTerm', 'Warp', 'Ghostty', 'kitty', 'WezTerm', 'Alacritty', 'Termex'];
+  const terminals = TERMINALS[platform];
   let terminal = $state('');
+  let gitPath = $state('');
   $effect(() => {
-    if (open) terminal = settings.current.tools?.terminal ?? 'Terminal';
+    if (open) {
+      terminal = settings.current.tools?.terminal ?? '';
+      gitPath = settings.current.git?.executable ?? '';
+    }
   });
+
+  async function setGit() {
+    error = null;
+    const next = $state.snapshot(settings.current);
+    next.git = { ...next.git, executable: gitPath.trim() || null };
+    await settings.save(next).catch((e) => (error = `Could not save settings: ${e}`));
+  }
 
   async function setTerminal() {
     error = null;
     const next = $state.snapshot(settings.current);
-    next.tools = { ...next.tools, terminal: terminal.trim() || 'Terminal' };
+    // Empty: the platform's default.
+    next.tools = { ...next.tools, terminal: terminal.trim() };
     await settings.save(next).catch((e) => (error = `Could not save settings: ${e}`));
   }
 
@@ -59,11 +73,25 @@
   </fieldset>
   <label class="field">
     <span class="legend">Terminal app</span>
-    <input type="text" list="terminals" bind:value={terminal} onchange={setTerminal} placeholder="Terminal" spellcheck="false" />
+    <input
+      type="text"
+      list="terminals"
+      bind:value={terminal}
+      onchange={setTerminal}
+      placeholder={DEFAULT_TERMINAL[platform]}
+      spellcheck="false"
+    />
     <datalist id="terminals">
       {#each terminals as t (t)}<option value={t}></option>{/each}
     </datalist>
-    <span class="hint">Opened by the toolbar's Terminal button (⌥⌘T) in the repository folder.</span>
+    <span class="hint"
+      >Opened in the repository folder by {withShortcut("the toolbar's Terminal button", acceleratorOf('open-terminal'))}.</span
+    >
+  </label>
+  <label class="field">
+    <span class="legend">Git executable</span>
+    <input type="text" bind:value={gitPath} onchange={setGit} placeholder="git (found on PATH)" spellcheck="false" />
+    <span class="hint">Leave empty to use the git on your PATH. Takes effect for new operations.</span>
   </label>
   {#if error}<p class="error">{error}</p>{/if}
   <div class="footer"><button class="btn primary" onclick={() => (open = false)}>Done</button></div>

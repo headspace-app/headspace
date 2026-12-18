@@ -7,8 +7,11 @@ use headspace_git::{
     DiffOptions, FileStatus, LineAction, LineKind, LineRef, Repository, Side, cli::Git,
 };
 
+/// Runs git with line endings left alone, whatever the system config says (Git for Windows
+/// turns `core.autocrlf` on), and makes new repositories keep it that way.
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
+        .args(["-c", "core.autocrlf=false"])
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
         .args([
             "-c",
@@ -25,6 +28,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         "git {args:?}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // New repositories (and clones) keep line endings as written, so later commands that
+    // check out files (switch, stash, merge) don't convert them either.
+    if args.first() == Some(&"init") && !args.contains(&"--bare") {
+        git(dir, &["config", "core.autocrlf", "false"]);
+    }
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 

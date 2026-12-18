@@ -1,8 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
-  import { runCommand, type CommandHandlers } from './lib/commands';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { commandForKey, MENUS, runCommand, type CommandHandlers } from './lib/commands';
+  import * as ipc from './lib/ipc';
   import type { RepoChanged } from './lib/ipc';
+  import { isMac, isWindows } from './lib/platform';
+  import { popup, type MenuEntry } from './lib/ui/menu';
   import Sidebar from './lib/layout/Sidebar.svelte';
   import TabBar from './lib/layout/TabBar.svelte';
   import Toolbar from './lib/layout/Toolbar.svelte';
@@ -29,6 +33,7 @@
   let cloneOpen = $state(false);
   let stashOpen = $state(false);
   let systemDark = $state(false);
+  let gitProblem = $state<string | null>(null);
 
   const active = $derived(tabs.active);
   const repo = $derived(active?.kind === 'repo' ? active.repo : null);
@@ -57,11 +62,53 @@
     if (repo && !repo.busy) void f(repo);
   }
 
+  /** Windows and Linux: the menus of the macOS menu bar, from the title bar's button. */
+  function appMenu(at: { x: number; y: number }) {
+    const entries: MenuEntry[] = MENUS.map((g) => ({
+      label: g.label,
+      items: g.items.map((c): MenuEntry =>
+        c ? { label: c.label, accelerator: c.accelerator, action: () => runCommand(handlers, c.id) } : 'separator',
+      ),
+    }));
+    entries.push('separator', { label: isWindows ? 'Exit' : 'Quit', action: () => void getCurrentWindow().close() });
+    void popup(entries, at);
+  }
+
+  /** Windows and Linux: menu shortcuts (macOS's menu bar handles them there). */
+  function onKeydown(e: KeyboardEvent) {
+    if (isMac || e.defaultPrevented) return;
+    // The webview's own reload and print keys would lose the app's state.
+    if (!import.meta.env.DEV && (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && (e.code === 'KeyR' || e.code === 'KeyP')))) {
+      e.preventDefault();
+    }
+    // A dialog has its own keys.
+    if (document.querySelector('dialog[open]')) return;
+    const command = commandForKey(e);
+    if (command) {
+      e.preventDefault();
+      runCommand(handlers, command.id);
+    }
+  }
+
+  async function checkGit() {
+    try {
+      await ipc.gitCheck();
+    } catch (e) {
+      const install = isMac
+        ? 'Install the Xcode Command Line Tools (xcode-select --install) or git from git-scm.com'
+        : isWindows
+          ? 'Install Git for Windows from git-scm.com'
+          : "Install git with your distribution's package manager";
+      gitProblem = `Git could not be run (${e}). ${install}, then restart Headspace.`;
+    }
+  }
+
   $effect(() => applyTheme(settings.current.appearance.theme, systemDark));
 
   onMount(() => {
     void settings.load().catch((e) => (settings.warning = `Could not load settings: ${e}`));
     void workspace.restore();
+    void checkGit();
 
     const query = systemQuery();
     systemDark = query.matches;
@@ -78,21 +125,24 @@
   });
 </script>
 
+<svelte:window onkeydown={onKeydown} />
+
 <div class="window">
-  <TabBar {tabs} onclose={(id) => workspace.closeTab(id)} onchange={() => workspace.persist()} />
+  <TabBar {tabs} onclose={(id) => workspace.closeTab(id)} onchange={() => workspace.persist()} onmenu={appMenu} />
   <Toolbar
     {repo}
     onQuickLaunch={() => runCommand(handlers, 'quick-launch')}
     onSettings={() => (settingsOpen = true)}
     onStash={() => (stashOpen = true)}
   />
-  {#if settings.warning || workspace.message}
+  {#if settings.warning || gitProblem || workspace.message}
     <div class="warning">
-      <span>{settings.warning ?? workspace.message}</span>
+      <span>{settings.warning ?? gitProblem ?? workspace.message}</span>
       <button
         class="btn"
         onclick={() => {
           if (settings.warning) settings.warning = null;
+          else if (gitProblem) gitProblem = null;
           else workspace.message = null;
         }}>Dismiss</button
       >

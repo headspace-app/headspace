@@ -1,0 +1,79 @@
+name: Build
+
+# Installers for macOS, Windows and Linux. Run it by hand (Actions → Build → Run workflow) or
+# push a version tag (v0.2.0); the files are attached to the run as artifacts. They are not
+# signed yet (planned with the updater in phase 8), so macOS and Windows warn when opening them.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Apple Silicon runner; the Intel build is cross-compiled on it.
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            name: macos-aarch64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            name: macos-x86_64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            name: windows-x86_64
+          # The oldest supported Ubuntu, so the .deb and AppImage run on older systems too.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            name: linux-x86_64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: Linux packages for the webview
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev rpm
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        env:
+          # No Developer ID yet: ad-hoc signed, not notarized (ignored elsewhere).
+          APPLE_SIGNING_IDENTITY: '-'
+        # The bundle formats come from tauri.conf.json and its per-platform files.
+        run: pnpm tauri build --target ${{ matrix.target }}
+      - name: Collect files
+        run: |
+          bundle="target/${{ matrix.target }}/release/bundle"
+          mkdir -p out
+          shopt -s nullglob
+          for f in "$bundle"/dmg/*.dmg "$bundle"/nsis/*-setup.exe "$bundle"/msi/*.msi \
+                   "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm "$bundle"/appimage/*.AppImage; do
+            cp "$f" out/
+          done
+          ls -lh out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: headspace-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error

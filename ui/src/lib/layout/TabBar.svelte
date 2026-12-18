@@ -1,10 +1,21 @@
 <script lang="ts">
-  // The title bar: repository tabs to the right of the traffic lights; `+` opens a
-  // Repository Manager tab. Empty space drags the window.
-  import { Database, GitBranch, LayoutGrid, Plus, X } from '@lucide/svelte';
+  // The title bar: repository tabs to the right of the traffic lights (macOS), or between the
+  // app menu button and the window buttons (Windows and Linux); `+` opens a Repository
+  // Manager tab. Empty space drags the window, and double-clicking it maximizes.
+  import { Database, GitBranch, LayoutGrid, Menu, Plus, X } from '@lucide/svelte';
+  import { withShortcut } from '../accelerator';
+  import { acceleratorOf } from '../commands';
+  import { isMac } from '../platform';
   import { tabTitle, type Tab, type Tabs } from '../tabs.svelte';
+  import WindowControls from './WindowControls.svelte';
 
-  let { tabs, onclose, onchange }: { tabs: Tabs; onclose: (id: number) => void; onchange: () => void } = $props();
+  let {
+    tabs,
+    onclose,
+    onchange,
+    onmenu,
+  }: { tabs: Tabs; onclose: (id: number) => void; onchange: () => void; onmenu?: (at: { x: number; y: number }) => void } =
+    $props();
 
   function activate(id: number) {
     tabs.activate(id);
@@ -18,7 +29,18 @@
   }
 </script>
 
-<nav class="titlebar" data-tauri-drag-region>
+<nav class="titlebar" class:mac={isMac} data-tauri-drag-region>
+  {#if !isMac}
+    <button
+      class="app-menu"
+      title="Menu"
+      aria-label="Menu"
+      onclick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        onmenu?.({ x: r.left, y: r.bottom });
+      }}><Menu size={16} strokeWidth={1.7} /></button
+    >
+  {/if}
   <div class="tabs" data-tauri-drag-region>
     {#each tabs.list as tab (tab.id)}
       {@const active = tab.id === tabs.activeId}
@@ -44,7 +66,7 @@
         <span class="title">{tabTitle(tab)}{#if branch}<span class="branch"> [{branch}]</span>{/if}</span>
         <button
           class="close"
-          title="Close Tab (⌘W)"
+          title={withShortcut('Close Tab', acceleratorOf('close-tab'))}
           onmousedown={(e) => e.stopPropagation()}
           onclick={(e) => {
             e.stopPropagation();
@@ -55,13 +77,14 @@
     {/each}
     <button
       class="add"
-      title="New Tab (⌘T)"
+      title={withShortcut('New Tab', acceleratorOf('new-tab'))}
       onclick={() => {
         tabs.openManager();
         onchange();
       }}><Plus size={15} /></button
     >
   </div>
+  {#if !isMac}<WindowControls />{/if}
 </nav>
 
 <style>
@@ -70,11 +93,28 @@
     display: flex;
     align-items: stretch;
     height: 38px;
-    /* Room for the traffic lights. */
-    padding-left: 80px;
     background: var(--bg-titlebar);
     border-bottom: 1px solid var(--border);
     box-sizing: border-box;
+  }
+  /* Room for the traffic lights. */
+  .titlebar.mac {
+    padding-left: 80px;
+  }
+  .app-menu {
+    flex: none;
+    width: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--fg-muted);
+    background: none;
+    border: none;
+    border-radius: 0;
+  }
+  .app-menu:hover {
+    color: var(--fg);
+    background: var(--bg-hover);
   }
   .tabs {
     flex: 1;

@@ -9,6 +9,8 @@ export interface AppInfo {
 }
 
 export const appInfo = () => invoke<AppInfo>('app_info');
+/** `git --version`; fails when git can't be found or run. */
+export const gitCheck = () => invoke<string>('git_check');
 export const settingsGet = () => invoke<{ settings: Settings; warning: string | null }>('settings_get');
 export const settingsSave = (settings: Settings) => invoke<Settings>('settings_save', { settings });
 

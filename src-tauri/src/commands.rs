@@ -41,3 +41,10 @@ pub fn app_info(app: tauri::AppHandle) -> AppInfo {
         version: pkg.version.to_string(),
     }
 }
+
+/// The git version, or why git can't be run (not installed, wrong path in Settings).
+#[tauri::command]
+pub async fn git_check(config: tauri::State<'_, crate::config::AppConfig>) -> CmdResult<String> {
+    let git = headspace_git::cli::Git::new(config.settings().git.executable.as_deref());
+    blocking(move || Ok(git.version()?)).await
+}

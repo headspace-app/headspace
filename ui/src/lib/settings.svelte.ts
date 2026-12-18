@@ -14,7 +14,7 @@ export const defaultSettings = (): Settings => ({
   schema_version: 1,
   appearance: { theme: 'system', font_size: 13 },
   git: {},
-  tools: { terminal: 'Terminal' },
+  tools: { terminal: '' },
 });
 
 class SettingsStore {

@@ -268,7 +268,7 @@ pub async fn repo_ignore(
     .await
 }
 
-/// Show a file of the repository in Finder.
+/// Show a file of the repository in Finder, File Explorer or the Linux file manager.
 #[tauri::command]
 pub async fn repo_reveal(
     repos: State<'_, Repos>,
@@ -282,17 +282,12 @@ pub async fn repo_reveal(
     } else {
         inside(&dir, &path)?
     };
-    let target = if full.exists() {
-        full
-    } else {
-        full.parent().map(Path::to_path_buf).unwrap_or(full)
-    };
-    std::process::Command::new("open")
-        .arg("-R")
-        .arg(&target)
-        .spawn()
-        .map(drop)
-        .map_err(|e| CommandError::Other(format!("Could not open Finder: {e}")))
+    let exists = full.exists();
+    blocking(move || {
+        let launches = crate::platform::reveal(crate::platform::CURRENT, &full, exists);
+        crate::platform::run(&launches)
+    })
+    .await
 }
 
 #[cfg(test)]

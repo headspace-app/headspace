@@ -90,14 +90,11 @@ impl Repository {
     }
 
     pub fn workdir(&self) -> PathBuf {
-        self.repo
-            .workdir()
-            .unwrap_or_else(|| self.repo.path())
-            .to_path_buf()
+        native_path(self.repo.workdir().unwrap_or_else(|| self.repo.path()))
     }
 
     pub fn git_dir(&self) -> PathBuf {
-        self.repo.path().to_path_buf()
+        native_path(self.repo.path())
     }
 
     pub fn info(&self) -> Result<RepoInfo> {
@@ -170,6 +167,28 @@ impl Repository {
     }
 }
 
+/// libgit2 writes paths with `/` and a trailing slash (`C:/repo/`); on Windows give them
+/// the native form (`C:\repo`) for display, Explorer and comparisons.
+fn native_path(p: &Path) -> PathBuf {
+    if cfg!(windows) {
+        windows_path(&p.to_string_lossy()).into()
+    } else {
+        p.to_path_buf()
+    }
+}
+
+fn windows_path(s: &str) -> String {
+    let mut s = s.replace('/', "\\");
+    // Keep the root of a drive (`C:\\`) and of a share.
+    while s.ends_with('\\')
+        && !(s.len() == 3 && s.as_bytes()[1] == b':')
+        && s.trim_end_matches('\\').len() > 1
+    {
+        s.pop();
+    }
+    s
+}
+
 pub(crate) fn state_name(s: git2::RepositoryState) -> &'static str {
     use git2::RepositoryState::*;
     match s {
@@ -180,5 +199,22 @@ pub(crate) fn state_name(s: git2::RepositoryState) -> &'static str {
         Bisect => "bisect",
         Rebase | RebaseInteractive | RebaseMerge => "rebase",
         ApplyMailbox | ApplyMailboxOrRebase => "am",
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    #[test]
+    fn windows_paths() {
+        assert_eq!(
+            super::windows_path("C:/Users/me/repo/"),
+            r"C:\Users\me\repo"
+        );
+        assert_eq!(super::windows_path("C:/repo/.git/"), r"C:\repo\.git");
+        assert_eq!(super::windows_path("C:/"), r"C:\");
+        assert_eq!(
+            super::windows_path("//server/share/repo/"),
+            r"\\server\share\repo"
+        );
     }
 }

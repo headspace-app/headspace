@@ -68,6 +68,7 @@ impl Git {
 
     fn command(&self) -> Command {
         let mut c = Command::new(&self.executable);
+        hide_console(&mut c);
         // Never wait for input on a terminal nobody sees; credential helpers (and askpass,
         // when the app provides one) still work.
         c.env("GIT_TERMINAL_PROMPT", "0")
@@ -158,6 +159,34 @@ impl Git {
             &mut |_| {},
         )
         .map(drop)
+    }
+}
+
+/// On Windows, keep a console window from flashing up for every command a GUI app runs.
+pub fn hide_console(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+impl Git {
+    /// `git --version`, to check that git can be found and run.
+    pub fn version(&self) -> Result<String> {
+        let out =
+            self.command().arg("--version").output().map_err(|e| {
+                Error::Cli(format!("could not run {}: {e}", self.executable.display()))
+            })?;
+        if !out.status.success() {
+            return Err(Error::Cli(
+                String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
     }
 }
 

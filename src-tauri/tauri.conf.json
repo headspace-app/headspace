@@ -47,6 +47,8 @@
     "macOS": {
       "minimumSystemVersion": "10.15"
     },
-    "license": "GPL-3.0-only"
+    "license": "GPL-3.0-only",
+    "shortDescription": "A fast Git client",
+    "longDescription": "Headspace is a desktop Git client: browse history, stage and commit changes, and work with branches and remotes."
   }
 }

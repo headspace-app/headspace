@@ -428,22 +428,13 @@ pub async fn repo_open_terminal(
     let s = repos.get(id)?;
     let dir: PathBuf = s.repo.lock().info()?.path;
     let app = config.settings().tools.terminal;
-    let app = if app.trim().is_empty() {
-        "Terminal".to_owned()
-    } else {
-        app
-    };
-    let status = std::process::Command::new("open")
-        .arg("-a")
-        .arg(&app)
-        .arg(&dir)
-        .status()
-        .map_err(|e| CommandError::Other(format!("Could not open {app}: {e}")))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(CommandError::Other(format!(
-            "Could not open {app}. Check the terminal app in Settings."
-        )))
-    }
+    blocking(move || {
+        use crate::platform::{CURRENT, on_path, run, terminal};
+        let env = std::env::var("TERMINAL").ok();
+        let launch =
+            terminal(CURRENT, &app, &dir, on_path, env.as_deref()).map_err(CommandError::Other)?;
+        run(&[launch])
+            .map_err(|e| CommandError::Other(format!("{e} Check the terminal app in Settings.")))
+    })
+    .await
 }

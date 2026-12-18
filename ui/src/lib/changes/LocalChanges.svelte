@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { REVEAL_LABEL } from '../platform';
   // Local Changes: unstaged files over staged files and the commit box on the left, the
   // selected file's diff on the right. Double-click (or Enter) moves a file across; hunk and
   // line buttons in the diff stage, unstage or discard parts of it.
@@ -74,7 +75,7 @@
     }
     entries.push(
       'separator',
-      { label: 'Reveal in Finder', action: () => void ipc.repoReveal(repo.id, f.path).catch((e) => (repo.notice = String(e))) },
+      { label: REVEAL_LABEL, action: () => void ipc.repoReveal(repo.id, f.path).catch((e) => (repo.notice = String(e))) },
       { label: 'Copy Path', action: () => void writeText(f.path) },
       { label: 'Copy Full Path', action: () => void writeText(`${repo.info.path}/${f.path}`) },
     );

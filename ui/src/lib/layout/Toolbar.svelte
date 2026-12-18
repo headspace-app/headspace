@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { withShortcut } from '../accelerator';
+  import { acceleratorOf } from '../commands';
   // Main toolbar, one row: branch switcher, git actions, progress, search, settings.
   // Everything repository-related is disabled on a Repository Manager tab and while a git
   // operation runs.
@@ -123,8 +125,8 @@
     {/if}
   </label>
 
-  <button class="icon" onclick={onQuickLaunch} title="Quick Launch (⌘P)"><Command size={16} strokeWidth={1.7} /></button>
-  <button class="icon" onclick={onSettings} title="Settings (⌘,)"><Settings size={16} strokeWidth={1.7} /></button>
+  <button class="icon" onclick={onQuickLaunch} title={withShortcut('Quick Launch', acceleratorOf('quick-launch'))}><Command size={16} strokeWidth={1.7} /></button>
+  <button class="icon" onclick={onSettings} title={withShortcut('Settings', acceleratorOf('settings'))}><Settings size={16} strokeWidth={1.7} /></button>
 </header>
 
 <style>

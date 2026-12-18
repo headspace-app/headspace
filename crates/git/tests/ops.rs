@@ -7,8 +7,11 @@ use std::process::Command;
 use headspace_git::cli::{Git, Outcome};
 use headspace_git::{MergeMode, Progress, PullMode, PushOptions, Repository, SideChange};
 
+/// Runs git with line endings left alone, whatever the system config says (Git for Windows
+/// turns `core.autocrlf` on), and makes new repositories keep it that way.
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
+        .args(["-c", "core.autocrlf=false"])
         .args(["-c", "init.defaultBranch=main"])
         .args(args)
         .current_dir(dir)
@@ -19,6 +22,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         "git {args:?}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // New repositories (and clones) keep line endings as written, so later commands that
+    // check out files (switch, stash, merge) don't convert them either.
+    if args.first() == Some(&"init") && !args.contains(&"--bare") {
+        git(dir, &["config", "core.autocrlf", "false"]);
+    }
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -68,7 +76,17 @@ fn remote() -> Remote {
     commit(&a, "a.txt", "one\n", "initial");
     git(&a, &["remote", "add", "origin", server.to_str().unwrap()]);
     git(&a, &["push", "-q", "-u", "origin", "main"]);
-    git(root.path(), &["clone", "-q", server.to_str().unwrap(), "b"]);
+    git(
+        root.path(),
+        &[
+            "clone",
+            "-q",
+            "-c",
+            "core.autocrlf=false",
+            server.to_str().unwrap(),
+            "b",
+        ],
+    );
     identity(&b);
     Remote {
         _root: root,

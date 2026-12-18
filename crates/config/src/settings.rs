@@ -63,19 +63,13 @@ pub struct GitSettings {
     pub executable: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ToolsSettings {
-    /// macOS app the toolbar's Terminal button opens (`open -a <terminal> <repo>`).
+    /// The terminal the toolbar's Terminal button opens in the repository: an app name on
+    /// macOS (`open -a`), a name or program on Windows and Linux. Empty: the platform's
+    /// default (Terminal, Windows Terminal, or the first one found on Linux).
     pub terminal: String,
-}
-
-impl Default for ToolsSettings {
-    fn default() -> Self {
-        Self {
-            terminal: "Terminal".into(),
-        }
-    }
 }
 
 #[derive(Debug)]

@@ -1,0 +1,109 @@
+// Keyboard shortcuts as menu accelerators (`CmdOrCtrl+Shift+O`): shown the platform's way
+// (⇧⌘O on macOS, Ctrl+Shift+O elsewhere) and matched against key presses (Windows and Linux
+// have no menu bar to do it). Pure functions; `mac` picks the platform for tests.
+import { isMac } from './platform';
+
+type Keys = Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>;
+
+const CODE_KEYS: Record<string, string> = {
+  Enter: 'Enter',
+  NumpadEnter: 'Enter',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  Tab: 'Tab',
+  Space: 'Space',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  Equal: '=',
+  Minus: '-',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Backquote: '`',
+};
+
+/** The key part of an accelerator for a physical key (layout-independent), or null. */
+function keyOf(code: string): string | null {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+  return CODE_KEYS[code] ?? null;
+}
+
+interface Parsed {
+  cmd: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+  key: string;
+}
+
+/** `CmdOrCtrl` is ⌘ on macOS and Ctrl elsewhere. */
+function parse(accel: string, mac: boolean): Parsed {
+  const parts = accel.split('+');
+  const plusKey = accel.endsWith('++');
+  const key = plusKey ? '+' : parts[parts.length - 1];
+  const mods = new Set(parts.slice(0, plusKey ? -2 : -1).map((m) => m.toLowerCase()));
+  const either = mods.has('cmdorctrl') || mods.has('commandorcontrol');
+  const meta = mods.has('cmd') || mods.has('command') || mods.has('super') || mods.has('meta');
+  const ctrl = mods.has('ctrl') || mods.has('control');
+  return {
+    cmd: meta || (either && mac),
+    ctrl: ctrl || (either && !mac),
+    alt: mods.has('alt') || mods.has('option'),
+    shift: mods.has('shift'),
+    key,
+  };
+}
+
+const GLYPHS: Record<string, string> = { Enter: '↩', Backspace: '⌫', Delete: '⌦', Tab: '⇥', Left: '←', Right: '→', Up: '↑', Down: '↓' };
+const WORDS: Record<string, string> = { Left: '←', Right: '→', Up: '↑', Down: '↓' };
+
+/** `CmdOrCtrl+Shift+O` → `⇧⌘O` on macOS (in menu order ⌃⌥⇧⌘), `Ctrl+Shift+O` elsewhere. */
+export function displayAccelerator(accel: string | null | undefined, mac = isMac): string {
+  if (!accel) return '';
+  const p = parse(accel, mac);
+  if (!mac) {
+    const mods = [p.ctrl && 'Ctrl', p.alt && 'Alt', p.shift && 'Shift', p.cmd && 'Super'].filter(Boolean);
+    const key = WORDS[p.key] ?? (p.key.length === 1 ? p.key.toUpperCase() : p.key);
+    return [...mods, key].join('+');
+  }
+  let out = '';
+  if (p.ctrl) out += '⌃';
+  if (p.alt) out += '⌥';
+  if (p.shift) out += '⇧';
+  if (p.cmd) out += '⌘';
+  return out + (GLYPHS[p.key] ?? p.key.toUpperCase());
+}
+
+/** `Close Tab (⌘W)`: a tooltip with the shortcut. */
+export function withShortcut(label: string, accel: string | null | undefined, mac = isMac): string {
+  return accel ? `${label} (${displayAccelerator(accel, mac)})` : label;
+}
+
+/** Whether a key press is this shortcut (exactly these modifiers). */
+export function matchesAccelerator(accel: string | null | undefined, e: Keys, mac = isMac): boolean {
+  if (!accel) return false;
+  const key = keyOf(e.code);
+  if (!key) return false;
+  const p = parse(accel, mac);
+  return (
+    p.key.toUpperCase() === key.toUpperCase() &&
+    p.cmd === e.metaKey &&
+    p.ctrl === e.ctrlKey &&
+    p.alt === e.altKey &&
+    p.shift === e.shiftKey
+  );
+}
+
+/** The platform's main modifier is held (⌘ on macOS, Ctrl elsewhere). */
+export function primaryModifier(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>, mac = isMac): boolean {
+  return mac ? e.metaKey : e.ctrlKey;
+}

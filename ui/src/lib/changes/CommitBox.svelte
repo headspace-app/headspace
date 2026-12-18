@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayAccelerator, primaryModifier } from '../accelerator';
   // Commit message (subject and description), Amend, and the Commit button. The draft is kept
   // on the repository so it survives switching views and tabs.
   import * as ipc from '../ipc';
@@ -65,7 +66,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    if (e.key === 'Enter' && primaryModifier(e)) {
       e.preventDefault();
       void commit();
     }
@@ -115,7 +116,7 @@
     </label>
     {#if conflicts}<span class="hint">Resolve conflicts before committing</span>
     {:else if continuing}<span class="hint">Use Continue in the banner above</span>{/if}
-    <button class="btn primary" disabled={!canCommit} onclick={commit} title="⌘Enter">{repo.busy ? 'Working…' : label}</button>
+    <button class="btn primary" disabled={!canCommit} onclick={commit} title={displayAccelerator('CmdOrCtrl+Enter')}>{repo.busy ? 'Working…' : label}</button>
   </div>
 </div>
 

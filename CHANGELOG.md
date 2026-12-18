@@ -8,6 +8,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ### Added
 
+- Windows and Linux: a frameless window with repository tabs in the title bar, a menu button with the app's menus, window buttons, and the same keyboard shortcuts with Ctrl; installers for Windows (NSIS, MSI) and Linux (deb, rpm, AppImage).
+- Credential prompts on Windows; Show in File Explorer / file manager; Open in Terminal with Windows Terminal, PowerShell, Command Prompt, Git Bash or the Linux terminals (set in Settings, or found automatically).
+- A warning when git can't be run, and a Git executable setting.
+
+### Changed
+
+- Settings are stored in the platform's config folder (unchanged on macOS and Windows; `~/.config/Headspace` on Linux).
+- Shortcut hints follow the platform (⌘ on macOS, Ctrl elsewhere).
+
 - Fetch, Pull and Push dialogs (and Sync: pull, then push) with live progress and Cancel; credential prompts from git and ssh (username, password, key passphrase, unknown host) appear in a dialog, also when cloning.
 - Branches: create (from any branch, tag or commit), check out (offering to stash and reapply local changes that are in the way), check out remote branches as tracking branches, rename, delete (with a forced retry for unmerged branches and optional remote deletion), set upstream, delete on the remote.
 - Merge (fast-forward, merge commit, fast-forward only or squash) and rebase from the sidebar, the Branches view and the commit list.
@@ -15,7 +24,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - Tags: create (lightweight or annotated, optionally pushed), push, delete locally and on remotes. Remotes: add, edit, remove, fetch.
 - Branches view: every local and remote branch with tracking, ahead/behind, last commit, author and age; stale and gone markers; sort by recency or name.
 - Context menus on branches, remote branches, tags, remotes and commits; double-click a branch to check it out.
-- Repository menu with shortcuts (Fetch ⇧⌘F, Pull ⇧⌘L, Push ⇧⌘P, New Branch ⇧⌘B, Stash ⇧⌘S, Open in Terminal ⌥⌘T); terminal app setting.
+- Repository menu with shortcuts (Fetch ⇧⌘F, Pull ⇧⌘L, Push ⇧⌘P, New Branch ⇧⌘B, Stash ⇧⌘S, Open in Terminal ⌥⌘T; Ctrl on Windows and Linux); terminal app setting.
 - Redesigned layout: repository tabs in the title bar, one-row toolbar with a branch switcher, sidebar under the toolbar, view tabs, two-line commit rows and a commit pane with the diff beside it.
 - Local Changes: unstaged (including untracked) and staged files side by side with the diff; stage or unstage by double-click, Enter, Stage All / Unstage All, or the context menu.
 - Stage, unstage and discard single hunks or selected lines from the diff (click or drag line numbers; Shift extends, ⌘ toggles); discards ask for confirmation.
