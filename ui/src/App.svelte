@@ -8,6 +8,9 @@
   import Toolbar from './lib/layout/Toolbar.svelte';
   import { chooseAndOpen } from './lib/manager/actions';
   import StashDialog from './lib/changes/StashDialog.svelte';
+  import CredentialDialog from './lib/remote/CredentialDialog.svelte';
+  import * as actions from './lib/repo/actions';
+  import FormDialog from './lib/ui/FormDialog.svelte';
   import CloneDialog from './lib/manager/CloneDialog.svelte';
   import ManagerSidebar from './lib/manager/ManagerSidebar.svelte';
   import Welcome from './lib/manager/Welcome.svelte';
@@ -40,7 +43,19 @@
     'clone-repository': () => (cloneOpen = true),
     'toggle-sidebar': () => (sidebarVisible = !sidebarVisible),
     settings: () => (settingsOpen = true),
+    // Repository menu: only with an open repository and nothing else running.
+    fetch: () => withRepo(actions.fetchDialog),
+    pull: () => withRepo(actions.pullDialog),
+    push: () => withRepo((r) => actions.pushDialog(r)),
+    sync: () => withRepo(actions.sync),
+    'new-branch': () => withRepo((r) => actions.newBranch(r)),
+    stash: () => withRepo(() => (stashOpen = true)),
+    'open-terminal': () => withRepo(actions.openTerminal),
   };
+
+  function withRepo(f: (r: NonNullable<typeof repo>) => unknown) {
+    if (repo && !repo.busy) void f(repo);
+  }
 
   $effect(() => applyTheme(settings.current.appearance.theme, systemDark));
 
@@ -107,6 +122,8 @@
 <SettingsDialog bind:open={settingsOpen} />
 <CloneDialog bind:open={cloneOpen} />
 <StashDialog bind:open={stashOpen} {repo} />
+<FormDialog />
+<CredentialDialog />
 
 <style>
   .window {

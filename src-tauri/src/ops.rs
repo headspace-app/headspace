@@ -1,0 +1,449 @@
+//! Branch, remote, merge/rebase, conflict and tag commands. Network operations stream git's
+//! progress over a channel, can be cancelled, and forward credential prompts to the UI.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use headspace_git::cli::{Git, Outcome};
+use headspace_git::{ConflictSides, MergeMode, Operation, Progress, PullMode, PushOptions};
+use tauri::State;
+use tauri::ipc::Channel;
+
+use crate::askpass::{self, Askpass};
+use crate::commands::{CmdResult, CommandError, blocking};
+use crate::config::AppConfig;
+use crate::repo::Repos;
+use crate::working::context;
+
+/// Run a network operation: credential prompts go to the UI, progress lines to `progress`,
+/// and the running git is kept on the session so `repo_cancel` can stop it.
+async fn network<T: Send + 'static>(
+    repos: &Repos,
+    config: &AppConfig,
+    askpass: &Arc<Askpass>,
+    id: u32,
+    progress: Channel<String>,
+    f: impl FnOnce(&Git, &Path, Progress) -> headspace_git::Result<T> + Send + 'static,
+) -> CmdResult<T> {
+    let (dir, _, git) = context(repos, config, id)?;
+    let session = repos.get(id)?;
+    let askpass = askpass.clone();
+    blocking(move || {
+        let prompts = askpass::Session::start(askpass)?;
+        let git = git.with_env(prompts.env());
+        let mut line = |l: &str| {
+            let _ = progress.send(l.to_owned());
+        };
+        let s = session.clone();
+        let mut started = move |r| *s.running.lock() = Some(r);
+        let result = f(
+            &git,
+            &dir,
+            Progress {
+                line: &mut line,
+                started: &mut started,
+            },
+        );
+        *session.running.lock() = None;
+        drop(prompts);
+        Ok(result?)
+    })
+    .await
+}
+
+/// Run a local operation with the repository's working directory.
+async fn local<T: Send + 'static>(
+    repos: &Repos,
+    config: &AppConfig,
+    id: u32,
+    f: impl FnOnce(&Git, &Path) -> headspace_git::Result<T> + Send + 'static,
+) -> CmdResult<T> {
+    let (dir, _, git) = context(repos, config, id)?;
+    blocking(move || Ok(f(&git, &dir)?)).await
+}
+
+/// The operation in progress (merge, rebase, …), if any.
+fn state(repos: &Repos, id: u32) -> CmdResult<String> {
+    let op = repos.get(id)?.repo.lock().operation()?;
+    op.map(|o| o.state.to_owned()).ok_or_else(|| {
+        CommandError::Other("No merge, rebase or cherry-pick is in progress.".into())
+    })
+}
+
+// ---- Network
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn repo_fetch(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    askpass: State<'_, Arc<Askpass>>,
+    id: u32,
+    remote: Option<String>,
+    prune: bool,
+    tags: bool,
+    progress: Channel<String>,
+) -> CmdResult {
+    network(&repos, &config, &askpass, id, progress, move |g, d, p| {
+        g.fetch(d, remote.as_deref(), prune, tags, p)
+    })
+    .await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn repo_pull(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    askpass: State<'_, Arc<Askpass>>,
+    id: u32,
+    remote: Option<String>,
+    branch: Option<String>,
+    mode: PullMode,
+    autostash: bool,
+    progress: Channel<String>,
+) -> CmdResult<Outcome> {
+    network(&repos, &config, &askpass, id, progress, move |g, d, p| {
+        let source = remote.as_deref().zip(branch.as_deref());
+        g.pull(d, source, mode, autostash, p)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_push(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    askpass: State<'_, Arc<Askpass>>,
+    id: u32,
+    options: PushOptions,
+    progress: Channel<String>,
+) -> CmdResult {
+    network(&repos, &config, &askpass, id, progress, move |g, d, p| {
+        g.push(d, &options, p)
+    })
+    .await
+}
+
+/// Push full ref names (tags) to a remote, or delete refs there.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn repo_push_refs(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    askpass: State<'_, Arc<Askpass>>,
+    id: u32,
+    remote: String,
+    refs: Vec<String>,
+    delete: bool,
+    progress: Channel<String>,
+) -> CmdResult {
+    network(&repos, &config, &askpass, id, progress, move |g, d, p| {
+        g.push_refs(d, &remote, &refs, delete, p)
+    })
+    .await
+}
+
+/// Stop the repository's running network operation.
+#[tauri::command]
+pub fn repo_cancel(repos: State<'_, Repos>, id: u32) -> CmdResult {
+    if let Some(r) = repos.get(id)?.running.lock().take() {
+        r.cancel();
+    }
+    Ok(())
+}
+
+// ---- Branches
+
+#[tauri::command]
+pub async fn repo_create_branch(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    name: String,
+    start: Option<String>,
+    checkout: bool,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.create_branch(d, name.trim(), start.as_deref(), checkout)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_delete_branch(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    name: String,
+    force: bool,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.delete_branch(d, &name, force)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_rename_branch(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    old: String,
+    new: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.rename_branch(d, &old, new.trim())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_set_upstream(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    branch: String,
+    upstream: Option<String>,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.set_upstream(d, &branch, upstream.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_switch_detached(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    rev: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| g.switch_detached(d, &rev)).await
+}
+
+/// Switch branches, carrying local changes across through the stash.
+#[tauri::command]
+pub async fn repo_switch_stashing(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    branch: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.switch_stashing(d, &branch)
+    })
+    .await
+}
+
+// ---- Merge and rebase
+
+#[tauri::command]
+pub async fn repo_merge(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    rev: String,
+    mode: MergeMode,
+) -> CmdResult<Outcome> {
+    local(&repos, &config, id, move |g, d| g.merge(d, &rev, mode)).await
+}
+
+#[tauri::command]
+pub async fn repo_rebase(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    onto: String,
+    autostash: bool,
+) -> CmdResult<Outcome> {
+    local(&repos, &config, id, move |g, d| {
+        g.rebase(d, &onto, autostash)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_operation(repos: State<'_, Repos>, id: u32) -> CmdResult<Option<Operation>> {
+    let s = repos.get(id)?;
+    blocking(move || Ok(s.repo.lock().operation()?)).await
+}
+
+#[tauri::command]
+pub async fn repo_continue(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+) -> CmdResult<Outcome> {
+    let state = state(&repos, id)?;
+    local(&repos, &config, id, move |g, d| {
+        g.continue_operation(d, &state)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_skip(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+) -> CmdResult<Outcome> {
+    local(&repos, &config, id, move |g, d| g.skip_rebase_commit(d)).await
+}
+
+#[tauri::command]
+pub async fn repo_abort(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+) -> CmdResult {
+    let state = state(&repos, id)?;
+    local(&repos, &config, id, move |g, d| {
+        g.abort_operation(d, &state)
+    })
+    .await
+}
+
+// ---- Conflicts
+
+#[tauri::command]
+pub async fn repo_conflict(
+    repos: State<'_, Repos>,
+    id: u32,
+    path: String,
+) -> CmdResult<ConflictSides> {
+    let s = repos.get(id)?;
+    blocking(move || Ok(s.repo.lock().conflict_sides(&path)?)).await
+}
+
+/// Resolve a conflicted file with one side's version.
+#[tauri::command]
+pub async fn repo_take_side(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    path: String,
+    ours: bool,
+) -> CmdResult {
+    let s = repos.get(id)?;
+    let sides = {
+        let p = path.clone();
+        blocking(move || Ok(s.repo.lock().conflict_sides(&p)?)).await?
+    };
+    let side = if ours { sides.ours } else { sides.theirs };
+    let has_file = side != headspace_git::SideChange::Deleted;
+    local(&repos, &config, id, move |g, d| {
+        g.take_side(d, &path, ours, has_file)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_merge_tool(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    path: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| g.merge_tool(d, &path)).await
+}
+
+// ---- Tags
+
+#[tauri::command]
+pub async fn repo_create_tag(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    name: String,
+    target: String,
+    message: Option<String>,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.create_tag(d, name.trim(), &target, message.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_delete_tag(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    name: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| g.delete_tag(d, &name)).await
+}
+
+// ---- Remotes
+
+#[tauri::command]
+pub async fn repo_add_remote(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    name: String,
+    url: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.add_remote(d, name.trim(), url.trim())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_edit_remote(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    name: String,
+    new_name: String,
+    url: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.edit_remote(d, &name, new_name.trim(), url.trim())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_remove_remote(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    name: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| g.remove_remote(d, &name)).await
+}
+
+// ---- Terminal
+
+/// Open the repository in the terminal app from Settings.
+#[tauri::command]
+pub async fn repo_open_terminal(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+) -> CmdResult {
+    let s = repos.get(id)?;
+    let dir: PathBuf = s.repo.lock().info()?.path;
+    let app = config.settings().tools.terminal;
+    let app = if app.trim().is_empty() {
+        "Terminal".to_owned()
+    } else {
+        app
+    };
+    let status = std::process::Command::new("open")
+        .arg("-a")
+        .arg(&app)
+        .arg(&dir)
+        .status()
+        .map_err(|e| CommandError::Other(format!("Could not open {app}: {e}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(CommandError::Other(format!(
+            "Could not open {app}. Check the terminal app in Settings."
+        )))
+    }
+}

@@ -1,10 +1,11 @@
 <script lang="ts">
-  // Main toolbar, one row: branch switcher, git actions, search, settings.
-  // Actions that later phases implement (fetch, pull, push, branch, sync, terminal) are shown
-  // disabled for now; everything is disabled on a Repository Manager tab.
+  // Main toolbar, one row: branch switcher, git actions, progress, search, settings.
+  // Everything repository-related is disabled on a Repository Manager tab and while a git
+  // operation runs.
   import {
     Archive,
     ArrowDown,
+    ArrowDownUp,
     ArrowUp,
     ChevronsUpDown,
     Command,
@@ -20,6 +21,7 @@
   } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import type { RepoTab } from '../repo/repo.svelte';
+  import * as actions from '../repo/actions';
   import { popup, type MenuEntry } from '../ui/menu';
 
   interface Props {
@@ -29,8 +31,6 @@
     onStash: () => void;
   }
   let { repo, onQuickLaunch, onSettings, onStash }: Props = $props();
-
-  const LATER = 'Arrives in a later build';
 
   const branch = $derived.by(() => {
     if (!repo) return null;
@@ -46,7 +46,7 @@
   });
   const state = $derived(repo && repo.info.state !== 'clean' ? `${repo.info.state} in progress` : null);
 
-  /** Local branches; picking one switches to it (git refuses if local changes are in the way). */
+  /** Local branches; picking one switches to it (offering to stash local changes in the way). */
   function switcher() {
     if (!repo) return;
     const r = repo;
@@ -55,21 +55,20 @@
       ? branches.map((b) => ({
           label: `${b.isHead ? '✓ ' : '    '}${b.name}`,
           enabled: !b.isHead && !r.busy,
-          action: () => void r.switchBranch(b.name),
+          action: () => void actions.checkout(r, b.name),
         }))
       : [{ label: 'No branches yet', action: () => {}, enabled: false }];
+    entries.push('separator', { label: 'New Branch…', enabled: !r.busy && !r.info.head.unborn, action: () => void actions.newBranch(r) });
     void popup(entries);
   }
+
+  const idle = $derived(!!repo && !repo.busy);
+  const run = (f: (r: RepoTab) => unknown) => () => repo && void f(repo);
 </script>
 
-{#snippet action(icon: Component, label: string, opts: { onclick?: () => void; title?: string; enabled?: boolean })}
+{#snippet action(icon: Component, label: string, opts: { onclick: () => void; title: string })}
   {@const Icon = icon}
-  <button
-    class="action"
-    disabled={!repo || !(opts.enabled ?? false)}
-    title={opts.title ?? (opts.enabled ? label : `${label} — ${LATER}`)}
-    onclick={opts.onclick}
-  >
+  <button class="action" disabled={!idle} title={opts.title} onclick={opts.onclick}>
     <span>{label}</span><Icon size={14} strokeWidth={1.8} />
   </button>
 {/snippet}
@@ -95,17 +94,23 @@
   </button>
 
   <div class="actions" data-tauri-drag-region>
-    {@render action(RefreshCw, 'Fetch', {})}
-    {@render action(ArrowDown, 'Pull', {})}
-    {@render action(ArrowUp, 'Push', {})}
-    {@render action(Plus, 'Branch', {})}
-    {@render action(Archive, 'Stash', { onclick: onStash, enabled: true, title: 'Stash local changes' })}
-    {@render action(RefreshCw, 'Sync', {})}
-    {@render action(SquareTerminal, 'Terminal', {})}
+    {@render action(RefreshCw, 'Fetch', { onclick: run(actions.fetchDialog), title: 'Fetch from remotes' })}
+    {@render action(ArrowDown, 'Pull', { onclick: run(actions.pullDialog), title: 'Pull into the current branch' })}
+    {@render action(ArrowUp, 'Push', { onclick: run((r) => actions.pushDialog(r)), title: 'Push the current branch' })}
+    {@render action(Plus, 'Branch', { onclick: run((r) => actions.newBranch(r)), title: 'New branch' })}
+    {@render action(Archive, 'Stash', { onclick: onStash, title: 'Stash local changes' })}
+    {@render action(ArrowDownUp, 'Sync', { onclick: run(actions.sync), title: 'Pull from the upstream, then push' })}
+    {@render action(SquareTerminal, 'Terminal', { onclick: run(actions.openTerminal), title: 'Open in the terminal app from Settings' })}
   </div>
 
   <div class="spacer" data-tauri-drag-region>
-    {#if repo?.busy}<LoaderCircle size={15} class="spin" />{/if}
+    {#if repo?.busy}
+      <span class="progress" title={repo.progress ?? 'Working…'}>
+        <LoaderCircle size={15} class="spin" />
+        {#if repo.progress}<span class="progress-text">{repo.progress}</span>{/if}
+        {#if repo.cancellable}<button class="cancel" onclick={() => repo?.cancel()}>Cancel</button>{/if}
+      </span>
+    {/if}
   </div>
 
   <label class="search" class:disabled={!repo}>
@@ -236,6 +241,38 @@
     align-items: center;
     justify-content: center;
     color: var(--fg-muted);
+  }
+  .progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+  .progress :global(.spin) {
+    flex: none;
+  }
+  .progress-text {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+  .cancel {
+    flex: none;
+    padding: 2px 8px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--fg);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+  }
+  .cancel:hover {
+    background: var(--bg-hover);
   }
   .spacer :global(.spin) {
     animation: spin 1s linear infinite;

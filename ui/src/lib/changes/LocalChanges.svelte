@@ -16,6 +16,7 @@
   import Splitter from '../ui/Splitter.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
   import CommitBox from './CommitBox.svelte';
+  import ConflictPanel from './ConflictPanel.svelte';
   import { discardMessage, ignorePatterns, pickAfterChange } from './changes';
 
   let { repo }: { repo: RepoTab } = $props();
@@ -56,9 +57,16 @@
   function menu(f: StatusFile, isStaged: boolean) {
     const entries: MenuEntry[] = isStaged
       ? [{ label: 'Unstage', action: () => void repo.unstage([f.path]) }]
-      : [
+      : f.status === 'conflicted'
+        ? [
+            { label: 'Take Ours', action: () => void repo.takeSide(f.path, true) },
+            { label: 'Take Theirs', action: () => void repo.takeSide(f.path, false) },
+            { label: 'Open in Merge Tool', action: () => void repo.mergeTool(f.path) },
+            { label: 'Mark as Resolved', action: () => void repo.stage([f.path]) },
+          ]
+        : [
           { label: 'Stage', action: () => void repo.stage([f.path]) },
-          { label: 'Discard Changes…', action: () => void discard([f]), enabled: f.status !== 'conflicted' },
+          { label: 'Discard Changes…', action: () => void discard([f]) },
         ];
     if (!isStaged && f.status === 'untracked') {
       entries.push('separator');
@@ -80,7 +88,7 @@
     pathOf={(f: StatusFile) => f.path}
     selected={selected?.staged === isStaged ? selected.path : null}
     onselect={(f: StatusFile) => (pick = { path: f.path, staged: isStaged })}
-    onactivate={(f: StatusFile) => void (isStaged ? repo.unstage([f.path]) : repo.stage([f.path]))}
+    onactivate={(f: StatusFile) => f.status !== 'conflicted' && void (isStaged ? repo.unstage([f.path]) : repo.stage([f.path]))}
     oncontext={(f: StatusFile) => menu(f, isStaged)}
     {mode}
   >
@@ -97,7 +105,9 @@
         <span class="grow"></span>
         <ViewToggle bind:mode />
         <button class="btn small" disabled={!unstaged.length || repo.busy} onclick={() => discard(unstaged.filter((f) => f.status !== 'conflicted'))} title="Discard all unstaged changes">Discard All…</button>
-        <button class="btn small" disabled={!unstaged.length || repo.busy} onclick={() => repo.stage(paths(unstaged))}>Stage All</button>
+        <button class="btn small" disabled={!unstaged.length || repo.busy} onclick={() => repo.stage(paths(unstaged.filter((f) => f.status !== 'conflicted')))}
+          title="Stage every file except unresolved conflicts">Stage All</button
+        >
       </div>
       <div class="files">
         {#if unstaged.length}{@render list(unstaged, false)}{:else}<p class="empty">No unstaged changes</p>{/if}
@@ -125,7 +135,9 @@
   </div>
   <Splitter axis="x" size={panes.changesList} min={240} max={800} onchange={(s) => setPane('changesList', s)} />
   <div class="diff">
-    {#if file}
+    {#if file?.status === 'conflicted' && !selected?.staged}
+      {#key file.path}<ConflictPanel {repo} {file} />{/key}
+    {:else if file}
       <DiffView {target} {file} version={repo.statusVersion} onaction={lineAction} />
     {:else}
       <div class="placeholder">

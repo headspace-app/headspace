@@ -2,8 +2,10 @@
   // A repository tab's content: a row of view tabs (Commits, Branches, Pull Requests, File
   // Tree, Contributors) over the view, or Local Changes when the sidebar's Changes item is
   // selected. Commits is the commit list over the commit pane (info and diff side by side).
-  import { FolderTree, GitBranch, GitPullRequest, Users } from '@lucide/svelte';
+  import { FolderTree, GitPullRequest, Users } from '@lucide/svelte';
+  import BranchesView from '../branches/BranchesView.svelte';
   import LocalChanges from '../changes/LocalChanges.svelte';
+  import OperationBanner from '../changes/OperationBanner.svelte';
   import CommitList from '../commits/CommitList.svelte';
   import CommitPanel from '../commits/CommitPanel.svelte';
   import FileTreeView from '../commits/FileTreeView.svelte';
@@ -41,6 +43,7 @@
     {#if repo.view === 'tree' && treeLabel}<span class="where mono">{treeLabel}</span>{/if}
   </nav>
 
+  {#if repo.operation}<OperationBanner {repo} />{/if}
   {#if repo.notice}
     <div class="notice" role="alert">
       <pre>{repo.notice}</pre>
@@ -64,7 +67,7 @@
         <Placeholder icon={FolderTree} title="No files yet" text="This repository has no commits, so there is no file tree to show." />
       {/if}
     {:else if repo.view === 'branches'}
-      <Placeholder icon={GitBranch} title="Branches" text="An overview of every local and remote branch, with ahead/behind counts and last activity, arrives in a later build. Use the sidebar for now." />
+      <BranchesView {repo} />
     {:else if repo.view === 'pulls'}
       <Placeholder icon={GitPullRequest} title="Pull Requests" text="Pull requests from GitHub and GitLab arrive with account support in a later build." />
     {:else}

@@ -29,6 +29,8 @@ pub struct Session {
     pub(crate) repo: Mutex<Repository>,
     history: RwLock<Option<Arc<History>>>,
     _watcher: Mutex<Option<RepoWatcher>>,
+    /// The network operation in progress, for cancelling.
+    pub(crate) running: Mutex<Option<cli::Running>>,
 }
 
 #[derive(Default)]
@@ -88,6 +90,7 @@ pub async fn repo_open(
             repo: Mutex::new(repo),
             history: RwLock::new(None),
             _watcher: Mutex::new(watcher),
+            running: Mutex::new(None),
         }),
     );
     store.touch_recent(&info.path.to_string_lossy());
@@ -273,6 +276,7 @@ pub fn clone_default_name(url: String) -> String {
 #[tauri::command]
 pub async fn repo_clone(
     config: State<'_, AppConfig>,
+    askpass: State<'_, Arc<crate::askpass::Askpass>>,
     url: String,
     parent: String,
     name: String,
@@ -292,7 +296,11 @@ pub async fn repo_clone(
         )));
     }
     let git = cli::Git::new(config.settings().git.executable.as_deref());
+    let askpass = askpass.inner().clone();
     blocking(move || {
+        // Private repositories may ask for credentials.
+        let prompts = crate::askpass::Session::start(askpass)?;
+        let git = git.with_env(prompts.env());
         git.clone_repo(url.trim(), &dest, |line| {
             let _ = progress.send(line.to_owned());
         })?;

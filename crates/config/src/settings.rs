@@ -15,6 +15,7 @@ pub struct Settings {
     pub schema_version: u32,
     pub appearance: AppearanceSettings,
     pub git: GitSettings,
+    pub tools: ToolsSettings,
 }
 
 impl Default for Settings {
@@ -23,6 +24,7 @@ impl Default for Settings {
             schema_version: SETTINGS_SCHEMA_VERSION,
             appearance: AppearanceSettings::default(),
             git: GitSettings::default(),
+            tools: ToolsSettings::default(),
         }
     }
 }
@@ -59,6 +61,21 @@ pub struct GitSettings {
     /// `git` executable to run; `None` finds it on `PATH`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub executable: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolsSettings {
+    /// macOS app the toolbar's Terminal button opens (`open -a <terminal> <repo>`).
+    pub terminal: String,
+}
+
+impl Default for ToolsSettings {
+    fn default() -> Self {
+        Self {
+            terminal: "Terminal".into(),
+        }
+    }
 }
 
 #[derive(Debug)]

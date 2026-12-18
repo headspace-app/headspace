@@ -1,14 +1,18 @@
 <script lang="ts">
   // A branch, remote branch or tag label in the commit list and details. The current branch
   // (and a detached HEAD) is blue, other branches purple, remote branches orange, tags yellow.
-  import { Check, Tag } from '@lucide/svelte';
+  // `solid` is the filled badge used in the commit list; otherwise a light outlined pill.
+  import { Check, GitBranch, Tag } from '@lucide/svelte';
   import type { RefLabel } from '../ipc';
 
-  let { label, selected = false }: { label: RefLabel; selected?: boolean } = $props();
+  let { label, selected = false, solid = false }: { label: RefLabel; selected?: boolean; solid?: boolean } = $props();
 </script>
 
-<span class="pill {label.kind}" class:current={label.current} class:selected>
-  {#if label.current}<Check size={11} strokeWidth={3} />{:else if label.kind === 'tag'}<Tag size={11} />{/if}
+<span class="pill {label.kind}" class:current={label.current} class:selected class:solid title={label.name}>
+  {#if label.current}<Check size={11} strokeWidth={3} />{:else if label.kind === 'tag'}<Tag size={11} />{:else if solid}<GitBranch
+      size={11}
+      strokeWidth={2.2}
+    />{/if}
   <span class="name">{label.name}</span>
 </span>
 
@@ -41,6 +45,21 @@
   .head,
   .current {
     --c: var(--ref-branch);
+  }
+  /* Filled badge: dark text on the light orange/yellow, white on the rest. */
+  .solid {
+    height: 19px;
+    gap: 4px;
+    padding: 0 7px;
+    font-weight: 600;
+    color: #fff;
+    background: var(--c);
+    border: none;
+    border-radius: 5px;
+  }
+  .solid.remote,
+  .solid.tag {
+    color: #241a00;
   }
   .name {
     overflow: hidden;

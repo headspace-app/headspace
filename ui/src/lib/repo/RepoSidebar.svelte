@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Repository sidebar: the working copy's changes, local branches, each remote's branches, tags, stashes, submodules and worktrees. Clicking a ref selects its
-  // commit in the list. The toolbar search filters the refs.
+  // Repository sidebar: the working copy's changes, local branches, Remotes (each remote
+  // collapsible, with its branches), tags, stashes, submodules and worktrees. Clicking a ref
+  // selects its commit in the list. The toolbar search filters the refs.
   import {
     Archive,
     Check,
@@ -11,6 +12,7 @@
     Folder,
     FolderOpen,
     GitBranch,
+    Cloud,
     Layers,
     Package,
     Tag,
@@ -22,6 +24,7 @@
   import { popup } from '../ui/menu';
   import { buildTree, type TreeNode } from '../tree';
   import { workspace } from '../workspace.svelte';
+  import * as actions from './actions';
   import type { RepoTab } from './repo.svelte';
 
   let { repo }: { repo: RepoTab } = $props();
@@ -94,7 +97,7 @@
   </div>
 {/snippet}
 
-{#snippet item(depth: number, icon: Component, label: string, oid: string | null, opts: { current?: boolean; hint?: string; title?: string; onclick?: () => void; oncontext?: () => void })}
+{#snippet item(depth: number, icon: Component, label: string, oid: string | null, opts: { current?: boolean; hint?: string; title?: string; onclick?: () => void; oncontext?: () => void; ondblclick?: () => void })}
   {@const Icon = icon}
   <button
     class="item"
@@ -103,6 +106,7 @@
     style:padding-left="{8 + depth * 14}px"
     title={opts.title ?? label}
     onclick={opts.onclick ?? (() => oid && void repo.selectOid(oid))}
+    ondblclick={opts.ondblclick}
     oncontextmenu={(e) => {
       if (!opts.oncontext) return;
       e.preventDefault();
@@ -134,6 +138,8 @@
         current: n.item.isHead,
         hint: counts(n.item) || (n.item.upstreamGone ? 'gone' : ''),
         title: n.item.upstream ? `${n.item.name} → ${n.item.upstream}` : n.item.name,
+        oncontext: () => actions.branchMenu(repo, n.item),
+        ondblclick: () => !n.item.isHead && void actions.checkout(repo, n.item.name),
       })}
     {/if}
   {/each}
@@ -145,7 +151,11 @@
       {@render folder(`r:${remote}/${n.path}`, n.name, depth)}
       {#if folderOpen(`r:${remote}/${n.path}`)}{@render remoteNodes(remote, n.children, depth + 1)}{/if}
     {:else}
-      {@render item(depth, GitBranch, depth === 0 ? n.item.fullName : n.name, n.item.oid, { title: n.item.fullName })}
+      {@render item(depth, GitBranch, n.name, n.item.oid, {
+        title: n.item.fullName,
+        oncontext: () => actions.remoteBranchMenu(repo, n.item),
+        ondblclick: () => void actions.checkoutRemote(repo, n.item),
+      })}
     {/if}
   {/each}
 {/snippet}
@@ -166,20 +176,44 @@
     {#if branches.length}{@render branchNodes(branches, 0)}{:else}<div class="none">{q ? 'No matches' : 'No branches yet'}</div>{/if}
   {/snippet}
   {#snippet newBranch()}
-    <button class="head-action" title="New Branch — arrives in a later build" disabled><CirclePlus size={14} strokeWidth={1.7} /></button>
+    <button class="head-action" title="New Branch" disabled={repo.busy || repo.info.head.unborn} onclick={() => actions.newBranch(repo)}
+      ><CirclePlus size={14} strokeWidth={1.7} /></button
+    >
   {/snippet}
   {@render section('branches', 'Local Branches', repo.refs?.branches.length ?? 0, branchBody, newBranch)}
 
-  {#each remotes as r (r.name)}
-    {#snippet remoteBody()}
-      {#if r.tree.length}{@render remoteNodes(r.name, r.tree, 0)}{:else}<div class="none">{q ? 'No matches' : 'No branches'}</div>{/if}
-    {/snippet}
-    {@render section(`remote:${r.name}`, `Remote Branches (${r.name})`, r.branches.length, remoteBody)}
-  {/each}
+  {#snippet remotesBody()}
+    {#each remotes as r (r.name)}
+      {@const key = `remote:${r.name}`}
+      <button
+        class="item remote"
+        style:padding-left="8px"
+        title={r.url ?? r.name}
+        onclick={() => toggle(closedFolders, key)}
+        oncontextmenu={(e) => {
+          e.preventDefault();
+          actions.remoteMenu(repo, r);
+        }}
+      >
+        <Cloud size={14} strokeWidth={1.7} />
+        <span class="label">{r.name}</span>
+        <span class="chev">{#if folderOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}</span>
+      </button>
+      {#if folderOpen(key)}
+        {#if r.tree.length}{@render remoteNodes(r.name, r.tree, 1)}{:else}<div class="none nested">{q ? 'No matches' : 'No branches — fetch or push one'}</div>{/if}
+      {/if}
+    {:else}
+      {@render item(0, CirclePlus, 'Add Remote…', null, { onclick: () => void actions.addRemote(repo) })}
+    {/each}
+  {/snippet}
+  {#snippet remotesActions()}
+    <button class="head-action" title="Add Remote" disabled={repo.busy} onclick={() => actions.addRemote(repo)}><CirclePlus size={14} strokeWidth={1.7} /></button>
+  {/snippet}
+  {@render section('remotes', 'Remotes', remotes.length, remotesBody, remotesActions)}
 
   {#if tags.length}
     {#snippet tagBody()}
-      {#each tags as t (t.name)}{@render item(0, Tag, t.name, t.oid, {})}{/each}
+      {#each tags as t (t.name)}{@render item(0, Tag, t.name, t.oid, { oncontext: () => actions.tagMenu(repo, t.name, t.oid) })}{/each}
     {/snippet}
     {@render section('tags', 'Tags', tags.length, tagBody)}
   {/if}
@@ -352,6 +386,9 @@
     padding: 2px 30px;
     font-size: 12px;
     color: var(--fg-faint);
+  }
+  .none.nested {
+    padding-left: 44px;
   }
   .error {
     margin: 6px;

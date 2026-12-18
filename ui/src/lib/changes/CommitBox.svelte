@@ -13,8 +13,29 @@
   const d = $derived(repo.draft);
   const staged = $derived(repo.status.staged.length);
   const conflicts = $derived(repo.status.unstaged.some((f) => f.status === 'conflicted'));
-  const canCommit = $derived(!repo.busy && d.subject.trim().length > 0 && (staged > 0 || d.amend) && !conflicts);
+  const merging = $derived(repo.operation?.state === 'merge');
+  /** Rebases, cherry-picks and reverts finish with Continue in the banner. */
+  const continuing = $derived(!!repo.operation && !merging);
+  const canCommit = $derived(
+    !repo.busy && d.subject.trim().length > 0 && (staged > 0 || d.amend || merging) && !conflicts && !continuing,
+  );
   const unborn = $derived(repo.info.head.unborn);
+
+  // A merge in progress brings its prepared message; it goes away again if the merge is
+  // aborted (unless it was edited).
+  $effect(() => {
+    const message = merging ? repo.operation?.message : null;
+    if (message && !d.subject && !d.body) {
+      const [subject, ...rest] = message.split('\n');
+      d.subject = subject ?? '';
+      d.body = rest.join('\n').trim();
+      d.loadedFromOperation = true;
+    } else if (!repo.operation && d.loadedFromOperation) {
+      d.subject = '';
+      d.body = '';
+      d.loadedFromOperation = false;
+    }
+  });
 
   async function toggleAmend(on: boolean) {
     d.amend = on;
@@ -39,6 +60,7 @@
       d.body = '';
       d.amend = false;
       d.loadedFromHead = false;
+      d.loadedFromOperation = false;
     }
   }
 
@@ -50,7 +72,9 @@
   }
 
   const label = $derived(
-    d.amend
+    merging
+      ? 'Commit Merge'
+      : d.amend
       ? staged
         ? `Amend with ${staged} ${staged === 1 ? 'File' : 'Files'}`
         : 'Amend Message'
@@ -66,7 +90,7 @@
         type="text"
         placeholder="Commit subject"
         bind:value={d.subject}
-        oninput={() => (d.loadedFromHead = false)}
+        oninput={() => (d.loadedFromHead = d.loadedFromOperation = false)}
         onkeydown={keydown}
         aria-label="Commit subject"
       />
@@ -79,17 +103,18 @@
       placeholder="Description"
       rows="3"
       bind:value={d.body}
-      oninput={() => (d.loadedFromHead = false)}
+      oninput={() => (d.loadedFromHead = d.loadedFromOperation = false)}
       onkeydown={keydown}
       aria-label="Description"
     ></textarea>
   </div>
   <div class="actions">
     <label title={unborn ? 'There is no commit to amend yet' : 'Replace the last commit'}>
-      <input type="checkbox" checked={d.amend} disabled={unborn || repo.busy} onchange={(e) => toggleAmend(e.currentTarget.checked)} />
+      <input type="checkbox" checked={d.amend} disabled={unborn || repo.busy || !!repo.operation} onchange={(e) => toggleAmend(e.currentTarget.checked)} />
       Amend
     </label>
-    {#if conflicts}<span class="hint">Resolve conflicts before committing</span>{/if}
+    {#if conflicts}<span class="hint">Resolve conflicts before committing</span>
+    {:else if continuing}<span class="hint">Use Continue in the banner above</span>{/if}
     <button class="btn primary" disabled={!canCommit} onclick={commit} title="⌘Enter">{repo.busy ? 'Working…' : label}</button>
   </div>
 </div>

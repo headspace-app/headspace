@@ -28,6 +28,17 @@ pub struct BranchRef {
     pub upstream_gone: bool,
     pub ahead: usize,
     pub behind: usize,
+    pub last: Option<LastCommit>,
+}
+
+/// The commit a branch points to, for the Branches view.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastCommit {
+    pub summary: String,
+    pub author: String,
+    /// Commit time, seconds since the epoch.
+    pub time: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,6 +57,7 @@ pub struct RemoteBranch {
     /// Full short name, e.g. `origin/main`.
     pub full_name: String,
     pub oid: String,
+    pub last: Option<LastCommit>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -108,6 +120,7 @@ impl Repository {
                 upstream_gone: false,
                 ahead: 0,
                 behind: 0,
+                last: self.last_commit(oid),
             };
             match branch.upstream() {
                 Ok(up) => {
@@ -165,12 +178,22 @@ impl Repository {
                 name: full[remote.name.len() + 1..].to_owned(),
                 full_name: full,
                 oid: oid.to_string(),
+                last: self.last_commit(oid),
             });
         }
         for r in &mut remotes {
             r.branches.sort_by_cached_key(|b| natural_key(&b.name));
         }
         Ok(remotes)
+    }
+
+    fn last_commit(&self, oid: git2::Oid) -> Option<LastCommit> {
+        let c = self.repo.find_commit(oid).ok()?;
+        Some(LastCommit {
+            summary: c.summary().ok().flatten().unwrap_or_default().to_owned(),
+            author: c.author().name().unwrap_or_default().to_owned(),
+            time: c.time().seconds(),
+        })
     }
 
     fn tags(&self) -> Result<Vec<Tag>> {

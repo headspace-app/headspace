@@ -21,6 +21,16 @@ const VIEW_ITEMS: &[(&str, &str, Option<&str>)] = &[
     ("toggle-sidebar", "Toggle Sidebar", Some("CmdOrCtrl+Alt+S")),
 ];
 
+const REPOSITORY_ITEMS: &[(&str, &str, Option<&str>)] = &[
+    ("fetch", "Fetch…", Some("CmdOrCtrl+Shift+F")),
+    ("pull", "Pull…", Some("CmdOrCtrl+Shift+L")),
+    ("push", "Push…", Some("CmdOrCtrl+Shift+P")),
+    ("sync", "Sync", None),
+    ("new-branch", "New Branch…", Some("CmdOrCtrl+Shift+B")),
+    ("stash", "Stash Changes…", Some("CmdOrCtrl+Shift+S")),
+    ("open-terminal", "Open in Terminal", Some("CmdOrCtrl+Alt+T")),
+];
+
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let item = |(id, label, accel): &(&str, &str, Option<&str>)| {
         let b = MenuItemBuilder::with_id(*id, *label);
@@ -69,6 +79,16 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     }
     let view = view.separator().fullscreen().build()?;
 
+    let mut repository = SubmenuBuilder::new(app, "Repository");
+    for (n, i) in REPOSITORY_ITEMS.iter().enumerate() {
+        // Network actions, then branch and stash, then the terminal.
+        if n == 4 || n == 6 {
+            repository = repository.separator();
+        }
+        repository = repository.item(&item(i)?);
+    }
+    let repository = repository.build()?;
+
     let window = SubmenuBuilder::new(app, "Window")
         .minimize()
         .maximize()
@@ -76,7 +96,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .close_window()
         .build()?;
 
-    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &repository, &window])
 }
 
 pub fn forward_event<R: Runtime>(app: &AppHandle<R>, id: &str) {

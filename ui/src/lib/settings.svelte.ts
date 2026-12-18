@@ -7,12 +7,14 @@ export interface Settings {
   schema_version: number;
   appearance: { theme: ThemeSetting; font_size: number };
   git: { executable?: string | null };
+  tools: { terminal: string };
 }
 
 export const defaultSettings = (): Settings => ({
   schema_version: 1,
   appearance: { theme: 'system', font_size: 13 },
   git: {},
+  tools: { terminal: 'Terminal' },
 });
 
 class SettingsStore {

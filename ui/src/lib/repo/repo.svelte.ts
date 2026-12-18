@@ -2,7 +2,18 @@
 // and we read in pages as the list scrolls.
 import { SvelteMap } from 'svelte/reactivity';
 import * as ipc from '../ipc';
-import type { CommitDetails, HistoryRow, LineAction, LineRef, Refs, RepoId, RepoInfo, WorkingStatus } from '../ipc';
+import type {
+  CommitDetails,
+  HistoryRow,
+  LineAction,
+  LineRef,
+  Operation,
+  Outcome,
+  Refs,
+  RepoId,
+  RepoInfo,
+  WorkingStatus,
+} from '../ipc';
 
 export const PAGE_SIZE = 200;
 
@@ -36,8 +47,14 @@ export class RepoTab {
   notice = $state<string | null>(null);
   /** A git operation is running. */
   busy = $state(false);
+  /** What a network operation is doing ("Fetching origin…", then git's progress lines). */
+  progress = $state<string | null>(null);
+  /** A network operation that can be cancelled is running. */
+  cancellable = $state(false);
+  /** The merge, rebase, cherry-pick or revert in progress. */
+  operation = $state<Operation | null>(null);
   /** The commit message being written. */
-  draft = $state({ subject: '', body: '', amend: false, loadedFromHead: false });
+  draft = $state({ subject: '', body: '', amend: false, loadedFromHead: false, loadedFromOperation: false });
 
   #pages = new SvelteMap<number, HistoryRow[]>();
   #loading = new Set<number>();
@@ -55,7 +72,7 @@ export class RepoTab {
   }
 
   async load() {
-    await Promise.all([this.loadRefs(), this.loadStatus(), this.loadHistory(false)]);
+    await Promise.all([this.loadRefs(), this.loadStatus(), this.loadOperation(), this.loadHistory(false)]);
     if (this.selectedIndex === null && this.count > 0) await this.selectHead();
   }
 
@@ -80,19 +97,52 @@ export class RepoTab {
 
   // ---- Changes (all refresh what they affect and report failures in `notice`)
 
-  async #run(op: () => Promise<void>, refs = false): Promise<boolean> {
+  /**
+   * Run a git operation, then refresh. Failures go to `notice` unless `quiet`, in which case
+   * the error is thrown for the caller to handle (e.g. to offer a forced retry).
+   */
+  async run(op: () => Promise<unknown>, refs = false, quiet = false): Promise<boolean> {
     this.busy = true;
     this.notice = null;
     try {
-      await op();
+      this.#outcome(await op());
       return true;
     } catch (e) {
+      if (quiet) throw e;
       this.notice = String(e);
       return false;
     } finally {
       this.busy = false;
       await this.refresh({ refs, files: true });
     }
+  }
+
+  /** A network operation: shows `label` then git's progress, and can be cancelled. */
+  async network(label: string, op: (onProgress: (line: string) => void) => Promise<unknown>): Promise<boolean> {
+    if (this.busy) return false;
+    this.progress = label;
+    this.cancellable = true;
+    try {
+      return await this.run(() => op((line) => (this.progress = line)), true);
+    } finally {
+      this.progress = null;
+      this.cancellable = false;
+    }
+  }
+
+  cancel() {
+    void ipc.repoCancel(this.id);
+  }
+
+  /** Merges, rebases and pulls may stop for conflicts: show them in Local Changes. */
+  #outcome(result: unknown) {
+    if ((result as Outcome) === 'conflicts') this.view = 'changes';
+  }
+
+  #run = (op: () => Promise<unknown>, refs = false) => this.run(op, refs);
+
+  async loadOperation() {
+    this.operation = await ipc.repoOperation(this.id).catch(() => null);
   }
 
   stage = (paths: string[]) => this.#run(() => ipc.repoStage(this.id, paths));
@@ -105,7 +155,11 @@ export class RepoTab {
     this.#run(() => ipc.repoStashSave(this.id, message, includeUntracked, keepIndex), true);
   stashApply = (index: number, pop: boolean) => this.#run(() => ipc.repoStashApply(this.id, index, pop), true);
   stashDrop = (index: number) => this.#run(() => ipc.repoStashDrop(this.id, index), true);
-  switchBranch = (branch: string) => this.#run(() => ipc.repoSwitchBranch(this.id, branch), true);
+  continueOperation = () => this.#run(() => ipc.repoContinue(this.id), true);
+  skipCommit = () => this.#run(() => ipc.repoSkip(this.id), true);
+  abortOperation = () => this.#run(() => ipc.repoAbort(this.id), true);
+  takeSide = (path: string, ours: boolean) => this.#run(() => ipc.repoTakeSide(this.id, path, ours));
+  mergeTool = (path: string) => this.#run(() => ipc.repoMergeTool(this.id, path));
   ignore = (pattern: string) => this.#run(() => ipc.repoIgnore(this.id, pattern));
 
   /** Show a commit that is not in the list (a stash) in the details pane. */
@@ -143,6 +197,7 @@ export class RepoTab {
       else this.clearSelection();
     }
     if (change.files) await this.loadStatus();
+    await this.loadOperation();
   }
 
   /** A row if its page is loaded; requests the page otherwise. */

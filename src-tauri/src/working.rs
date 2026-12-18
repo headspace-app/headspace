@@ -13,7 +13,11 @@ use crate::config::AppConfig;
 use crate::repo::Repos;
 
 /// The repository's working directory, whether it has commits, and the `git` to run.
-fn context(repos: &Repos, config: &AppConfig, id: u32) -> CmdResult<(PathBuf, bool, Git)> {
+pub(crate) fn context(
+    repos: &Repos,
+    config: &AppConfig,
+    id: u32,
+) -> CmdResult<(PathBuf, bool, Git)> {
     let s = repos.get(id)?;
     let info = s.repo.lock().info()?;
     if info.bare {

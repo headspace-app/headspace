@@ -10,6 +10,7 @@ pub mod cli;
 mod commit;
 mod diff;
 mod history;
+mod ops;
 mod refs;
 mod tree;
 mod working;
@@ -21,7 +22,10 @@ use serde::Serialize;
 pub use commit::{CommitDetails, FileChange, FileStatus, Signature};
 pub use diff::{DiffLine, DiffOptions, FileDiff, Hunk, LineKind, word_ranges};
 pub use history::{CommitSummary, History, RefLabel, RefLabelKind};
-pub use refs::{BranchRef, Refs, RemoteBranch, RemoteRefs, Stash, Submodule, Tag, Worktree};
+pub use ops::{ConflictSides, MergeMode, Operation, Progress, PullMode, PushOptions, SideChange};
+pub use refs::{
+    BranchRef, LastCommit, Refs, RemoteBranch, RemoteRefs, Stash, Submodule, Tag, Worktree,
+};
 pub use tree::{Blob, BlobContent};
 pub use working::{LineAction, LineRef, Side, StatusFile, WorkingStatus};
 
@@ -166,7 +170,7 @@ impl Repository {
     }
 }
 
-fn state_name(s: git2::RepositoryState) -> &'static str {
+pub(crate) fn state_name(s: git2::RepositoryState) -> &'static str {
     use git2::RepositoryState::*;
     match s {
         Clean => "clean",

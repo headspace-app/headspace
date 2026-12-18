@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Preferences. Phase 0: appearance only; more tabs arrive with the features they configure.
+  // Preferences: appearance and the terminal app. More arrive with the features they
+  // configure (the full Preferences window is planned for phase 7).
   import { settings, type ThemeSetting } from '../settings.svelte';
 
   let { open = $bindable(false) }: { open: boolean } = $props();
@@ -16,6 +17,20 @@
     { value: 'light', label: 'Light' },
     { value: 'dark', label: 'Dark' },
   ];
+
+  /** Apps that open a folder with `open -a <app> <folder>`. */
+  const terminals = ['Terminal', 'iTerm', 'Warp', 'Ghostty', 'kitty', 'WezTerm', 'Alacritty', 'Termex'];
+  let terminal = $state('');
+  $effect(() => {
+    if (open) terminal = settings.current.tools?.terminal ?? 'Terminal';
+  });
+
+  async function setTerminal() {
+    error = null;
+    const next = $state.snapshot(settings.current);
+    next.tools = { ...next.tools, terminal: terminal.trim() || 'Terminal' };
+    await settings.save(next).catch((e) => (error = `Could not save settings: ${e}`));
+  }
 
   async function setTheme(theme: ThemeSetting) {
     error = null;
@@ -42,6 +57,14 @@
       </label>
     {/each}
   </fieldset>
+  <label class="field">
+    <span class="legend">Terminal app</span>
+    <input type="text" list="terminals" bind:value={terminal} onchange={setTerminal} placeholder="Terminal" spellcheck="false" />
+    <datalist id="terminals">
+      {#each terminals as t (t)}<option value={t}></option>{/each}
+    </datalist>
+    <span class="hint">Opened by the toolbar's Terminal button (⌥⌘T) in the repository folder.</span>
+  </label>
   {#if error}<p class="error">{error}</p>{/if}
   <div class="footer"><button class="btn primary" onclick={() => (open = false)}>Done</button></div>
 </dialog>
@@ -70,8 +93,25 @@
     padding: 0;
     border: none;
   }
-  legend {
+  legend,
+  .legend {
     margin-bottom: 8px;
+    color: var(--fg-muted);
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 18px;
+  }
+  .field .legend {
+    margin-bottom: 0;
+  }
+  .field input {
+    width: 100%;
+  }
+  .hint {
+    font-size: 12px;
     color: var(--fg-muted);
   }
   label {

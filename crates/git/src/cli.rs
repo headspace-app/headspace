@@ -2,22 +2,52 @@
 
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::{Error, Result};
 
-/// The `git` to run: the configured executable or `git` from `PATH`.
+/// The `git` to run: the configured executable or `git` from `PATH`, plus extra environment
+/// (the app sets askpass variables so credential prompts reach the UI).
 #[derive(Debug, Clone)]
 pub struct Git {
     pub executable: PathBuf,
+    pub env: Vec<(String, String)>,
 }
 
 impl Default for Git {
     fn default() -> Self {
         Self {
             executable: "git".into(),
+            env: Vec::new(),
         }
     }
+}
+
+/// A running git command, which another thread may cancel.
+#[derive(Clone)]
+pub struct Running {
+    child: Arc<Mutex<Child>>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Running {
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        if let Ok(mut c) = self.child.lock() {
+            let _ = c.kill();
+        }
+    }
+}
+
+/// What a merge, rebase or pull ended with. Conflicts are not an error: the repository is
+/// left mid-operation for the user to resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Outcome {
+    Done,
+    Conflicts,
 }
 
 impl Git {
@@ -25,38 +55,67 @@ impl Git {
         executable
             .map(|e| Self {
                 executable: e.into(),
+                env: Vec::new(),
             })
             .unwrap_or_default()
     }
 
+    /// The same git with extra environment variables.
+    pub fn with_env(mut self, env: Vec<(String, String)>) -> Self {
+        self.env = env;
+        self
+    }
+
     fn command(&self) -> Command {
         let mut c = Command::new(&self.executable);
-        // Never wait for input on a terminal nobody sees; credential helpers still work.
+        // Never wait for input on a terminal nobody sees; credential helpers (and askpass,
+        // when the app provides one) still work.
         c.env("GIT_TERMINAL_PROMPT", "0")
             // Hooks and editors must not open an editor nobody can see.
             .env("GIT_EDITOR", "true")
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         c
     }
 
-    /// `git clone --progress <url> <dest>`, reporting each progress line (git rewrites
-    /// progress in place with `\r`; every update is reported).
-    pub fn clone_repo(&self, url: &str, dest: &Path, mut progress: impl FnMut(&str)) -> Result<()> {
-        let mut child = self
-            .command()
-            .arg("clone")
-            .arg("--progress")
-            .arg("--")
-            .arg(url)
-            .arg(dest)
+    /// Run a command that reports progress on stderr (`--progress`): every line (git rewrites
+    /// progress in place with `\r`) goes to `progress`. `started` receives a handle to cancel
+    /// it. Returns stdout; on failure, git's message without the progress lines.
+    pub fn run_progress(
+        &self,
+        dir: Option<&Path>,
+        args: &[&str],
+        progress: &mut dyn FnMut(&str),
+        started: &mut dyn FnMut(Running),
+    ) -> Result<String> {
+        let mut cmd = self.command();
+        cmd.args(args);
+        if let Some(d) = dir {
+            cmd.current_dir(d);
+        }
+        let mut child = cmd
             .spawn()
             .map_err(|e| Error::Cli(format!("could not run {}: {e}", self.executable.display())))?;
-        let mut stderr = BufReader::new(child.stderr.take().expect("piped"));
+        let stderr = child.stderr.take().expect("piped");
+        let mut stdout = child.stdout.take().expect("piped");
+        // Read stdout on its own thread so a full pipe never stalls git.
+        let out_thread = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stdout.read_to_end(&mut buf);
+            String::from_utf8_lossy(&buf).into_owned()
+        });
+        let running = Running {
+            child: Arc::new(Mutex::new(child)),
+            cancelled: Arc::new(AtomicBool::new(false)),
+        };
+        started(running.clone());
+
         let mut all = String::new();
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
+        let mut stderr = BufReader::new(stderr);
         while stderr.read(&mut byte)? == 1 {
             if byte[0] == b'\r' || byte[0] == b'\n' {
                 if !line.is_empty() {
@@ -70,21 +129,53 @@ impl Git {
                 line.push(byte[0]);
             }
         }
-        let status = child.wait()?;
-        if status.success() {
-            Ok(())
-        } else {
-            // The useful part of git's output is its last few lines ("fatal: …").
-            let tail: Vec<&str> = all
-                .lines()
-                .filter(|l| !l.contains('%'))
-                .rev()
-                .take(4)
-                .collect();
-            let msg: Vec<&str> = tail.into_iter().rev().collect();
-            Err(Error::Cli(msg.join("\n")))
+        let status = running.child.lock().expect("child lock").wait()?;
+        let stdout = out_thread.join().unwrap_or_default();
+        if running.cancelled.load(Ordering::SeqCst) {
+            return Err(Error::Cli("Cancelled.".into()));
         }
+        if status.success() {
+            return Ok(stdout);
+        }
+        let mut msg = error_lines(&all);
+        if msg.is_empty() {
+            msg = stdout.trim().to_owned();
+        }
+        Err(Error::Cli(if msg.is_empty() {
+            format!("git {} failed", args.first().unwrap_or(&""))
+        } else {
+            msg
+        }))
     }
+
+    /// `git clone --progress <url> <dest>`, reporting each progress line.
+    pub fn clone_repo(&self, url: &str, dest: &Path, mut progress: impl FnMut(&str)) -> Result<()> {
+        let dest = dest.to_string_lossy();
+        self.run_progress(
+            None,
+            &["clone", "--progress", "--", url, &dest],
+            &mut progress,
+            &mut |_| {},
+        )
+        .map(drop)
+    }
+}
+
+/// Git's message from progress output: progress lines dropped, the last dozen lines kept
+/// (enough for push rejections and their hints).
+pub fn error_lines(output: &str) -> String {
+    let useful: Vec<&str> = output.lines().filter(|l| !is_progress(l)).collect();
+    let start = useful.len().saturating_sub(12);
+    useful[start..].join("\n")
+}
+
+fn is_progress(line: &str) -> bool {
+    let l = line.strip_prefix("remote: ").unwrap_or(line);
+    l.contains('%')
+        || l.ends_with(", done.")
+        || l.starts_with("Enumerating objects")
+        || l.starts_with("Total ")
+        || l.trim().is_empty()
 }
 
 impl Git {
@@ -128,7 +219,7 @@ impl Git {
 
     /// `args -- paths`, with paths taken as typed, never as glob patterns. (Only for commands
     /// given paths: set globally, literal pathspecs break `git stash -u`.)
-    fn with_paths<'a>(args: &[&'a str], paths: &'a [String]) -> Vec<&'a str> {
+    pub(crate) fn with_paths<'a>(args: &[&'a str], paths: &'a [String]) -> Vec<&'a str> {
         let mut v: Vec<&str> = vec!["--literal-pathspecs"];
         v.extend_from_slice(args);
         v.push("--");

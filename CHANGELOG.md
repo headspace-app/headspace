@@ -8,6 +8,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ### Added
 
+- Fetch, Pull and Push dialogs (and Sync: pull, then push) with live progress and Cancel; credential prompts from git and ssh (username, password, key passphrase, unknown host) appear in a dialog, also when cloning.
+- Branches: create (from any branch, tag or commit), check out (offering to stash and reapply local changes that are in the way), check out remote branches as tracking branches, rename, delete (with a forced retry for unmerged branches and optional remote deletion), set upstream, delete on the remote.
+- Merge (fast-forward, merge commit, fast-forward only or squash) and rebase from the sidebar, the Branches view and the commit list.
+- A banner while a merge, rebase, cherry-pick or revert is in progress, with Continue, Skip and Abort; a Merge Conflict panel with Take Ours/Theirs, Open in Merge Tool and Mark as Resolved, and the file with its conflict regions marked; the merge message is prefilled in the commit box.
+- Tags: create (lightweight or annotated, optionally pushed), push, delete locally and on remotes. Remotes: add, edit, remove, fetch.
+- Branches view: every local and remote branch with tracking, ahead/behind, last commit, author and age; stale and gone markers; sort by recency or name.
+- Context menus on branches, remote branches, tags, remotes and commits; double-click a branch to check it out.
+- Repository menu with shortcuts (Fetch ⇧⌘F, Pull ⇧⌘L, Push ⇧⌘P, New Branch ⇧⌘B, Stash ⇧⌘S, Open in Terminal ⌥⌘T); terminal app setting.
+- Redesigned layout: repository tabs in the title bar, one-row toolbar with a branch switcher, sidebar under the toolbar, view tabs, two-line commit rows and a commit pane with the diff beside it.
 - Local Changes: unstaged (including untracked) and staged files side by side with the diff; stage or unstage by double-click, Enter, Stage All / Unstage All, or the context menu.
 - Stage, unstage and discard single hunks or selected lines from the diff (click or drag line numbers; Shift extends, ⌘ toggles); discards ask for confirmation.
 - Commit box with subject counter, description, Amend (loads the last message) and ⌘Enter; hook and git errors are shown in full.

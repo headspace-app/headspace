@@ -1,13 +1,15 @@
 <script lang="ts">
   // The commit list: a virtual list (only visible rows exist in the DOM) whose rows come
-  // from Rust in pages. Each row: graph, then subject over author and refs, then SHA over age.
+  // from Rust in pages. Each row is one compact line: graph, ref badges and subject on the
+  // left; author, short SHA and age in aligned columns on the right.
   import { relativeTime, shortDate, shortSha } from '../format';
+  import { commitMenu } from '../repo/actions';
   import type { RepoTab } from '../repo/repo.svelte';
   import Avatar from '../ui/Avatar.svelte';
   import RefPill from '../ui/RefPill.svelte';
   import GraphCell, { LANE } from './GraphCell.svelte';
 
-  const ROW = 50;
+  const ROW = 28;
   const OVERSCAN = 10;
 
   let { repo }: { repo: RepoTab } = $props();
@@ -81,6 +83,10 @@
         aria-selected={repo.selectedIndex === i}
         style:top="{i * ROW}px"
         onmousedown={() => void repo.select(i)}
+        oncontextmenu={(e) => {
+          e.preventDefault();
+          if (row) commitMenu(repo, row.oid, row.summary);
+        }}
       >
         {#if row}
           <div class="graph" style:width="{graphWidth}px">
@@ -92,16 +98,14 @@
             />
           </div>
           <div class="main">
-            <div class="subject" class:merge={row.parents.length > 1}>{row.summary}</div>
-            <div class="meta">
-              <span class="author"><Avatar name={row.authorName} email={row.authorEmail} size={16} /><span>{row.authorName}</span></span>
-              {#each row.refs as label (label.kind + label.name)}<RefPill {label} />{/each}
-            </div>
+            {#each row.refs as label (label.kind + label.name)}<RefPill {label} solid />{/each}
+            <span class="subject" class:merge={row.parents.length > 1} title={row.summary}>{row.summary}</span>
           </div>
-          <div class="side">
-            <span class="sha">{shortSha(row.oid)}</span>
-            <span class="date" title={shortDate(row.time)}>{relativeTime(row.time)}</span>
-          </div>
+          <span class="author" title="{row.authorName} <{row.authorEmail}>"
+            ><Avatar name={row.authorName} email={row.authorEmail} size={16} /><span class="author-name">{row.authorName}</span></span
+          >
+          <span class="sha">{shortSha(row.oid)}</span>
+          <span class="date" title={shortDate(row.time)}>{relativeTime(row.time)}</span>
         {/if}
       </div>
     {/each}
@@ -112,6 +116,7 @@
   .list {
     height: 100%;
     overflow: auto;
+    container: commits / inline-size;
     outline: none;
     position: relative;
   }
@@ -123,13 +128,12 @@
     position: absolute;
     left: 0;
     right: 0;
-    height: 50px;
+    height: 28px;
     display: flex;
     align-items: center;
     gap: 12px;
     padding-right: 14px;
     white-space: nowrap;
-    border-bottom: 1px solid var(--border);
     box-sizing: border-box;
   }
   .row::before {
@@ -162,64 +166,63 @@
     flex: 1;
     min-width: 0;
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    align-items: center;
+    gap: 5px;
+    overflow: hidden;
+  }
+  /* Many labels on one commit: each shrinks before the subject disappears entirely. */
+  .main > :global(.pill) {
+    flex-shrink: 1;
+    min-width: 40px;
   }
   .subject {
+    flex: 1 1 auto;
+    min-width: 60px;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 13.5px;
     color: var(--fg);
   }
   .subject.merge {
     color: var(--fg-muted);
   }
   .selected .subject {
-    color: var(--fg);
     font-weight: 500;
   }
-  .meta {
+  /* Fixed-width columns on the right so they line up from row to row. */
+  .author {
+    flex: none;
+    width: 150px;
     display: flex;
     align-items: center;
     gap: 6px;
-    min-width: 0;
     overflow: hidden;
     font-size: 12px;
     color: var(--fg-muted);
   }
-  .author {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    max-width: 200px;
-    margin-right: 2px;
-    overflow: hidden;
-  }
-  .author span {
+  .author-name {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .side {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 4px;
-  }
   .sha {
-    padding: 1px 6px;
+    flex: none;
+    width: 58px;
     font-family: var(--font-mono);
     font-size: 11.5px;
     color: var(--fg-muted);
-    background: var(--bg-chip);
-    border: 1px solid var(--border);
-    border-radius: 4px;
   }
   .date {
+    flex: none;
+    width: 76px;
+    text-align: right;
     font-size: 12px;
     color: var(--fg-muted);
     font-variant-numeric: tabular-nums;
+  }
+  /* Narrow lists: drop the author column first. */
+  @container commits (max-width: 560px) {
+    .author {
+      display: none;
+    }
   }
   .empty {
     position: absolute;

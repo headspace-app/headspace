@@ -1,9 +1,11 @@
 // Prevents an extra console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod askpass;
 mod commands;
 mod config;
 mod menu;
+mod ops;
 mod repo;
 mod state;
 mod watcher;
@@ -13,6 +15,11 @@ use tauri::Manager;
 use tracing_subscriber::EnvFilter;
 
 fn main() {
+    // Started by git or ssh to ask for credentials: answer and exit, no window.
+    if let Some(code) = askpass::run_helper() {
+        std::process::exit(code);
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_env("HEADSPACE_LOG").unwrap_or_else(|_| EnvFilter::new("info")),
@@ -31,6 +38,10 @@ fn main() {
         .manage(config::AppConfig::load())
         .manage(state::StateStore::load())
         .manage(repo::Repos::default())
+        .setup(|app| {
+            app.manage(askpass::Askpass::new(app.handle().clone()));
+            Ok(())
+        })
         .menu(menu::build)
         // Diff windows belong to the main window: closing it quits the app.
         .on_window_event(|window, event| {
@@ -76,6 +87,33 @@ fn main() {
             working::repo_switch_branch,
             working::repo_ignore,
             working::repo_reveal,
+            askpass::askpass_answer,
+            ops::repo_fetch,
+            ops::repo_pull,
+            ops::repo_push,
+            ops::repo_push_refs,
+            ops::repo_cancel,
+            ops::repo_create_branch,
+            ops::repo_delete_branch,
+            ops::repo_rename_branch,
+            ops::repo_set_upstream,
+            ops::repo_switch_detached,
+            ops::repo_switch_stashing,
+            ops::repo_merge,
+            ops::repo_rebase,
+            ops::repo_operation,
+            ops::repo_continue,
+            ops::repo_skip,
+            ops::repo_abort,
+            ops::repo_conflict,
+            ops::repo_take_side,
+            ops::repo_merge_tool,
+            ops::repo_create_tag,
+            ops::repo_delete_tag,
+            ops::repo_add_remote,
+            ops::repo_edit_remote,
+            ops::repo_remove_remote,
+            ops::repo_open_terminal,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Headspace");

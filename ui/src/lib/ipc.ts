@@ -57,12 +57,21 @@ export interface BranchRef {
   upstreamGone: boolean;
   ahead: number;
   behind: number;
+  last: LastCommit | null;
+}
+
+/** The commit a branch points to. */
+export interface LastCommit {
+  summary: string;
+  author: string;
+  time: number;
 }
 
 export interface RemoteBranch {
   name: string;
   fullName: string;
   oid: string;
+  last: LastCommit | null;
 }
 
 export interface RemoteRefs {
@@ -272,3 +281,104 @@ export interface RepoChanged {
   refs: boolean;
   files: boolean;
 }
+
+// ---- Branches, remotes, merge and rebase (crates/git/src/ops.rs, src-tauri/src/ops.rs)
+
+/** Conflicts leave the repository mid-operation; they are not an error. */
+export type Outcome = 'done' | 'conflicts';
+export type PullMode = 'merge' | 'rebase' | 'fastForwardOnly';
+export type MergeMode = 'default' | 'noFastForward' | 'fastForwardOnly' | 'squash';
+
+export interface PushOptions {
+  remote: string;
+  branch: string;
+  remoteBranch: string;
+  setUpstream: boolean;
+  force: boolean;
+  tags: boolean;
+}
+
+/** A merge, rebase, cherry-pick or revert in progress. */
+export interface Operation {
+  state: string;
+  ours: string;
+  theirs: string;
+  message: string | null;
+  step: [number, number] | null;
+}
+
+export type SideChange = 'added' | 'modified' | 'deleted';
+export interface ConflictSides {
+  ours: SideChange;
+  theirs: SideChange;
+}
+
+export interface AskpassPrompt {
+  request: number;
+  prompt: string;
+  secret: boolean;
+}
+
+const channel = (onProgress: (line: string) => void) => {
+  const c = new Channel<string>();
+  c.onmessage = onProgress;
+  return c;
+};
+
+export const repoFetch = (id: RepoId, remote: string | null, prune: boolean, tags: boolean, onProgress: (l: string) => void) =>
+  invoke<void>('repo_fetch', { id, remote, prune, tags, progress: channel(onProgress) });
+export const repoPull = (
+  id: RepoId,
+  source: { remote: string; branch: string } | null,
+  mode: PullMode,
+  autostash: boolean,
+  onProgress: (l: string) => void,
+) =>
+  invoke<Outcome>('repo_pull', {
+    id,
+    remote: source?.remote ?? null,
+    branch: source?.branch ?? null,
+    mode,
+    autostash,
+    progress: channel(onProgress),
+  });
+export const repoPush = (id: RepoId, options: PushOptions, onProgress: (l: string) => void) =>
+  invoke<void>('repo_push', { id, options, progress: channel(onProgress) });
+export const repoPushRefs = (id: RepoId, remote: string, refs: string[], del: boolean, onProgress: (l: string) => void) =>
+  invoke<void>('repo_push_refs', { id, remote, refs, delete: del, progress: channel(onProgress) });
+export const repoCancel = (id: RepoId) => invoke<void>('repo_cancel', { id });
+
+export const repoCreateBranch = (id: RepoId, name: string, start: string | null, checkout: boolean) =>
+  invoke<void>('repo_create_branch', { id, name, start, checkout });
+export const repoDeleteBranch = (id: RepoId, name: string, force: boolean) =>
+  invoke<void>('repo_delete_branch', { id, name, force });
+export const repoRenameBranch = (id: RepoId, old: string, name: string) =>
+  invoke<void>('repo_rename_branch', { id, old, new: name });
+export const repoSetUpstream = (id: RepoId, branch: string, upstream: string | null) =>
+  invoke<void>('repo_set_upstream', { id, branch, upstream });
+export const repoSwitchDetached = (id: RepoId, rev: string) => invoke<void>('repo_switch_detached', { id, rev });
+export const repoSwitchStashing = (id: RepoId, branch: string) => invoke<void>('repo_switch_stashing', { id, branch });
+
+export const repoMerge = (id: RepoId, rev: string, mode: MergeMode) => invoke<Outcome>('repo_merge', { id, rev, mode });
+export const repoRebase = (id: RepoId, onto: string, autostash: boolean) =>
+  invoke<Outcome>('repo_rebase', { id, onto, autostash });
+export const repoOperation = (id: RepoId) => invoke<Operation | null>('repo_operation', { id });
+export const repoContinue = (id: RepoId) => invoke<Outcome>('repo_continue', { id });
+export const repoSkip = (id: RepoId) => invoke<Outcome>('repo_skip', { id });
+export const repoAbort = (id: RepoId) => invoke<void>('repo_abort', { id });
+
+export const repoConflict = (id: RepoId, path: string) => invoke<ConflictSides>('repo_conflict', { id, path });
+export const repoTakeSide = (id: RepoId, path: string, ours: boolean) => invoke<void>('repo_take_side', { id, path, ours });
+export const repoMergeTool = (id: RepoId, path: string) => invoke<void>('repo_merge_tool', { id, path });
+
+export const repoCreateTag = (id: RepoId, name: string, target: string, message: string | null) =>
+  invoke<void>('repo_create_tag', { id, name, target, message });
+export const repoDeleteTag = (id: RepoId, name: string) => invoke<void>('repo_delete_tag', { id, name });
+
+export const repoAddRemote = (id: RepoId, name: string, url: string) => invoke<void>('repo_add_remote', { id, name, url });
+export const repoEditRemote = (id: RepoId, name: string, newName: string, url: string) =>
+  invoke<void>('repo_edit_remote', { id, name, newName, url });
+export const repoRemoveRemote = (id: RepoId, name: string) => invoke<void>('repo_remove_remote', { id, name });
+export const repoOpenTerminal = (id: RepoId) => invoke<void>('repo_open_terminal', { id });
+
+export const askpassAnswer = (request: number, answer: string | null) => invoke<void>('askpass_answer', { request, answer });
