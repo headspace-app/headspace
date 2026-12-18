@@ -1,158 +1,150 @@
 <script lang="ts">
-  // The Commit tab: author and committer, refs, SHA, parents, message, changed files (each
-  // can expand to show its diff inline).
+  // The left side of the commit pane: subject, author and committer, date, SHA, parents, refs,
+  // message body, then the changed files; the selected file's diff shows to the right.
+  import { Copy } from '@lucide/svelte';
+  import { writeText } from '../clipboard';
+  import FileList from '../files/FileList.svelte';
+  import ViewToggle from '../files/ViewToggle.svelte';
   import { longDate, shortSha } from '../format';
-  import type { CommitDetails, Signature } from '../ipc';
-  import DiffView from '../diff/DiffView.svelte';
+  import type { CommitDetails, FileChange, Signature } from '../ipc';
   import type { RepoTab } from '../repo/repo.svelte';
   import Avatar from '../ui/Avatar.svelte';
   import RefPill from '../ui/RefPill.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
-  import { SvelteSet } from 'svelte/reactivity';
 
-  /** Files expanded by "Expand All" at most (more would make one huge page). */
-  const EXPAND_LIMIT = 50;
-
-  let { repo, details, onopenfile }: { repo: RepoTab; details: CommitDetails; onopenfile: (path: string) => void } =
-    $props();
-
-  const expanded = new SvelteSet<string>();
-  $effect(() => {
-    void details.oid;
-    expanded.clear();
-  });
-  const allExpanded = $derived(details.files.length > 0 && details.files.slice(0, EXPAND_LIMIT).every((f) => expanded.has(f.path)));
-
-  function toggleAll() {
-    if (allExpanded) expanded.clear();
-    else for (const f of details.files.slice(0, EXPAND_LIMIT)) expanded.add(f.path);
+  interface Props {
+    repo: RepoTab;
+    details: CommitDetails;
+    selected: string | null;
+    onselect: (path: string) => void;
   }
-  function toggle(path: string) {
-    if (expanded.has(path)) expanded.delete(path);
-    else expanded.add(path);
-  }
+  let { repo, details, selected, onselect }: Props = $props();
+
+  let mode = $state<'tree' | 'list'>('list');
+
   const sameSignature = (a: Signature, b: Signature) => a.name === b.name && a.email === b.email && a.time === b.time;
+  const totals = $derived(
+    details.files.reduce((t, f) => ({ add: t.add + f.additions, del: t.del + f.deletions }), { add: 0, del: 0 }),
+  );
 </script>
 
 {#snippet person(label: string, s: Signature)}
-  <div class="person">
-    <Avatar name={s.name} email={s.email} size={52} />
-    <div>
-      <div class="label">{label}</div>
-      <div class="who"><strong>{s.name}</strong> <span class="muted">{s.email}</span></div>
-      <div class="muted">{longDate(s.time, s.offsetMinutes)}</div>
-    </div>
-  </div>
+  <dt>{label}</dt>
+  <dd class="person">
+    <Avatar name={s.name} email={s.email} size={16} />
+    <span class="name">{s.name}</span>
+    <span class="muted email">{s.email}</span>
+  </dd>
 {/snippet}
 
 <div class="info">
-  <div class="people">
-    {@render person('AUTHOR', details.author)}
-    {#if !sameSignature(details.author, details.committer)}{@render person('COMMITTER', details.committer)}{/if}
-  </div>
+  <div class="top">
+    <div class="subject selectable">{details.summary}</div>
 
-  <dl>
-    {#if details.refs.length}
-      <dt>REFS</dt>
-      <dd class="refs">{#each details.refs as label (label.kind + label.name)}<RefPill {label} />{/each}</dd>
-    {/if}
-    <dt>SHA</dt>
-    <dd class="mono selectable">{details.oid}</dd>
-    {#if details.parents.length}
-      <dt>{details.parents.length > 1 ? 'PARENTS' : 'PARENT'}</dt>
-      <dd>
-        {#each details.parents as p (p)}
-          <button class="link mono" onclick={() => void repo.selectOid(p)}>{shortSha(p)}</button>{' '}
-        {/each}
+    <dl>
+      {@render person('Author', details.author)}
+      {#if !sameSignature(details.author, details.committer)}{@render person('Committer', details.committer)}{/if}
+      <dt>Date</dt>
+      <dd>{longDate(details.author.time, details.author.offsetMinutes)}</dd>
+      <dt>SHA</dt>
+      <dd class="sha">
+        <span class="mono selectable">{shortSha(details.oid)}</span>
+        <button class="copy" title="Copy full SHA" onclick={() => void writeText(details.oid)}><Copy size={12} /></button>
       </dd>
-    {/if}
-  </dl>
+      {#if details.parents.length}
+        <dt>{details.parents.length > 1 ? 'Parents' : 'Parent'}</dt>
+        <dd>
+          {#each details.parents as p (p)}
+            <button class="link mono" onclick={() => void repo.selectOid(p)}>{shortSha(p)}</button>{' '}
+          {/each}
+        </dd>
+      {/if}
+      {#if details.refs.length}
+        <dt>Refs</dt>
+        <dd class="refs">{#each details.refs as label (label.kind + label.name)}<RefPill {label} />{/each}</dd>
+      {/if}
+    </dl>
 
-  <div class="message selectable">
-    <div class="subject">{details.summary}</div>
-    {#if details.body}<div class="body">{details.body}</div>{/if}
+    {#if details.body}<div class="body selectable">{details.body}</div>{/if}
   </div>
 
+  <div class="files-head">
+    <span>
+      {details.files.length.toLocaleString()} {details.files.length === 1 ? 'file' : 'files'}
+      {#if details.files.length}<span class="add">+{totals.add.toLocaleString()}</span> <span class="del">−{totals.del.toLocaleString()}</span>{/if}
+    </span>
+    <ViewToggle bind:mode />
+  </div>
   <div class="files">
-    <div class="files-head">
-      <span class="muted">{details.files.length} {details.files.length === 1 ? 'file' : 'files'} changed</span>
-      {#if details.files.length}
-        <button class="link" onclick={toggleAll}>{allExpanded ? 'Collapse All' : 'Expand All'}</button>
-      {/if}
-    </div>
-    {#each details.files as f (f.path)}
-      <div class="file">
-        <button class="file-row" onclick={() => toggle(f.path)} ondblclick={() => onopenfile(f.path)} title="Click to show the diff; double-click to open it in Changes">
-          <StatusBadge status={f.status} />
-          <span class="path">{#if f.oldPath}<span class="muted">{f.oldPath} → </span>{/if}{f.path}</span>
-          {#if !f.binary}<span class="stats"><span class="add">+{f.additions}</span> <span class="del">−{f.deletions}</span></span>{/if}
-        </button>
-        {#if expanded.has(f.path)}
-          <div class="inline-diff"><DiffView target={{ kind: 'commit', repoId: repo.id, oid: details.oid }} file={f} auto header={false} /></div>
-        {/if}
-      </div>
-    {/each}
+    {#if details.files.length === 0}
+      <p class="muted empty">No files changed.</p>
+    {:else}
+      <FileList
+        items={details.files}
+        pathOf={(f: FileChange) => f.path}
+        {selected}
+        onselect={(f: FileChange) => onselect(f.path)}
+        {mode}
+      >
+        {#snippet badge(f: FileChange)}<StatusBadge status={f.status} />{/snippet}
+      </FileList>
+    {/if}
   </div>
 </div>
 
 <style>
   .info {
-    max-width: 1100px;
-    margin: 0 auto;
-    padding: 20px 32px 32px;
-  }
-  .people {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 24px;
-  }
-  .person {
-    display: flex;
-    gap: 14px;
-    align-items: flex-start;
-    min-width: 0;
-  }
-  .person > div {
-    min-width: 0;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    min-height: 0;
   }
-  .label {
-    font-size: 11px;
-    letter-spacing: 0.5px;
-    color: var(--fg-muted);
+  .top {
+    flex: none;
+    max-height: 55%;
+    overflow: auto;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border);
   }
-  .who {
+  .subject {
     font-size: 14px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .muted {
-    color: var(--fg-muted);
+    font-weight: 600;
+    line-height: 1.35;
   }
   dl {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 6px 12px;
+    gap: 5px 12px;
     align-items: center;
-    margin: 20px 0 0 14px;
+    margin: 10px 0 0;
+    font-size: 12.5px;
   }
   dt {
-    font-size: 11px;
-    letter-spacing: 0.5px;
     color: var(--fg-muted);
-    text-align: right;
   }
   dd {
     margin: 0;
     min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .person .name {
+    flex: none;
+  }
+  .email {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .refs {
-    display: flex;
     flex-wrap: wrap;
     gap: 4px;
+  }
+  .muted {
+    color: var(--fg-muted);
   }
   .mono {
     font-family: var(--font-mono);
@@ -163,73 +155,62 @@
     -webkit-user-select: text;
     cursor: text;
   }
-  .link {
-    padding: 0;
-    font: inherit;
-    color: var(--accent);
-    background: none;
-    border: none;
-    text-decoration: underline;
-    cursor: pointer;
-  }
-  .message {
-    margin-top: 18px;
-    padding: 16px 0;
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
-  }
-  .subject {
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .body {
-    margin-top: 10px;
-    white-space: pre-wrap;
-    font-family: var(--font-mono);
-    font-size: 12px;
-  }
-  .files-head {
+  .copy {
     display: flex;
-    justify-content: space-between;
-    margin: 14px 0 6px;
-  }
-  .file-row {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 6px;
-    font: inherit;
-    color: var(--fg);
-    text-align: left;
+    padding: 2px;
+    color: var(--fg-muted);
     background: none;
     border: none;
     border-radius: 4px;
   }
-  .file-row:hover {
+  .copy:hover {
+    color: var(--fg);
     background: var(--bg-hover);
   }
-  .path {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .stats {
+  .link {
+    padding: 0;
+    font: inherit;
+    font-family: var(--font-mono);
     font-size: 12px;
-    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+  .body {
+    margin-top: 10px;
+    white-space: pre-wrap;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .files-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 30px;
+    padding: 0 6px 0 14px;
+    font-size: 12px;
+    color: var(--fg-muted);
+    border-bottom: 1px solid var(--border);
   }
   .add {
+    margin-left: 6px;
     color: var(--status-added);
   }
   .del {
     color: var(--status-deleted);
   }
-  .inline-diff {
-    margin: 4px 0 12px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    overflow: hidden;
+  .files {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .empty {
+    padding: 12px 14px;
+    margin: 0;
   }
 </style>

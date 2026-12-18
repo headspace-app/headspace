@@ -263,6 +263,7 @@ export const repoStashSave = (id: RepoId, message: string, includeUntracked: boo
 export const repoStashApply = (id: RepoId, index: number, pop: boolean) =>
   invoke<void>('repo_stash_apply', { id, index, pop });
 export const repoStashDrop = (id: RepoId, index: number) => invoke<void>('repo_stash_drop', { id, index });
+export const repoSwitchBranch = (id: RepoId, branch: string) => invoke<void>('repo_switch_branch', { id, branch });
 export const repoIgnore = (id: RepoId, pattern: string) => invoke<void>('repo_ignore', { id, pattern });
 export const repoReveal = (id: RepoId, path: string) => invoke<void>('repo_reveal', { id, path });
 

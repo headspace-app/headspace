@@ -6,7 +6,8 @@ import type { CommitDetails, HistoryRow, LineAction, LineRef, Refs, RepoId, Repo
 
 export const PAGE_SIZE = 200;
 
-export type RepoView = 'commits' | 'changes';
+/** The main area: Local Changes, or one of the tabs above it. */
+export type RepoView = 'changes' | 'commits' | 'branches' | 'pulls' | 'tree' | 'contributors';
 
 export class RepoTab {
   readonly id: RepoId;
@@ -19,6 +20,8 @@ export class RepoTab {
   maxWidth = $state(1);
   historyLoaded = $state(false);
   view = $state<RepoView>('commits');
+  /** The toolbar search: filters the sidebar's branches, tags and stashes. */
+  filter = $state('');
   selectedIndex = $state<number | null>(null);
   selectedOid = $state<string | null>(null);
   details = $state<CommitDetails | null>(null);
@@ -102,6 +105,7 @@ export class RepoTab {
     this.#run(() => ipc.repoStashSave(this.id, message, includeUntracked, keepIndex), true);
   stashApply = (index: number, pop: boolean) => this.#run(() => ipc.repoStashApply(this.id, index, pop), true);
   stashDrop = (index: number) => this.#run(() => ipc.repoStashDrop(this.id, index), true);
+  switchBranch = (branch: string) => this.#run(() => ipc.repoSwitchBranch(this.id, branch), true);
   ignore = (pattern: string) => this.#run(() => ipc.repoIgnore(this.id, pattern));
 
   /** Show a commit that is not in the list (a stash) in the details pane. */

@@ -216,6 +216,15 @@ impl Git {
         let r = format!("stash@{{{index}}}");
         self.run(dir, &["stash", "drop", &r], None).map(drop)
     }
+
+    /// `git switch <branch>`: check out a local branch. Git refuses when local changes
+    /// would be overwritten, and its message says which files.
+    pub fn switch_branch(&self, dir: &Path, branch: &str) -> Result<()> {
+        if branch.is_empty() || branch.starts_with('-') {
+            return Err(Error::Cli(format!("not a branch name: {branch:?}")));
+        }
+        self.run(dir, &["switch", branch], None).map(drop)
+    }
 }
 
 /// The folder name `git clone` would pick for a URL.

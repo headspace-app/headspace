@@ -1,13 +1,13 @@
 <script lang="ts">
   // The commit list: a virtual list (only visible rows exist in the DOM) whose rows come
-  // from Rust in pages. Columns: graph, refs and subject, author, SHA, date.
-  import { shortDate, shortSha } from '../format';
+  // from Rust in pages. Each row: graph, then subject over author and refs, then SHA over age.
+  import { relativeTime, shortDate, shortSha } from '../format';
   import type { RepoTab } from '../repo/repo.svelte';
   import Avatar from '../ui/Avatar.svelte';
   import RefPill from '../ui/RefPill.svelte';
   import GraphCell, { LANE } from './GraphCell.svelte';
 
-  const ROW = 28;
+  const ROW = 50;
   const OVERSCAN = 10;
 
   let { repo }: { repo: RepoTab } = $props();
@@ -91,13 +91,17 @@
               current={row.oid === repo.info.head.oid}
             />
           </div>
-          <div class="subject" class:merge={row.parents.length > 1}>
-            {#each row.refs as label (label.kind + label.name)}<RefPill {label} />{/each}
-            <span class="text">{row.summary}</span>
+          <div class="main">
+            <div class="subject" class:merge={row.parents.length > 1}>{row.summary}</div>
+            <div class="meta">
+              <span class="author"><Avatar name={row.authorName} email={row.authorEmail} size={16} /><span>{row.authorName}</span></span>
+              {#each row.refs as label (label.kind + label.name)}<RefPill {label} />{/each}
+            </div>
           </div>
-          <div class="author"><Avatar name={row.authorName} email={row.authorEmail} /><span>{row.authorName}</span></div>
-          <div class="sha">{shortSha(row.oid)}</div>
-          <div class="date">{shortDate(row.time)}</div>
+          <div class="side">
+            <span class="sha">{shortSha(row.oid)}</span>
+            <span class="date" title={shortDate(row.time)}>{relativeTime(row.time)}</span>
+          </div>
         {/if}
       </div>
     {/each}
@@ -119,73 +123,102 @@
     position: absolute;
     left: 0;
     right: 0;
-    height: 28px;
+    height: 50px;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding-right: 12px;
+    gap: 12px;
+    padding-right: 14px;
     white-space: nowrap;
+    border-bottom: 1px solid var(--border);
+    box-sizing: border-box;
+  }
+  .row::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
   }
   .row:hover {
     background: var(--bg-hover);
   }
   .row.selected {
-    color: var(--selection-fg);
-    background: var(--selection-inactive);
+    background: var(--row-selected);
   }
-  .list:focus-within .row.selected {
-    background: var(--selection);
+  .row.selected::before {
+    background: var(--fg-faint);
   }
-  .list:not(:focus-within) .row.selected {
-    color: var(--fg);
+  .list:focus-within .row.selected::before {
+    background: var(--accent);
   }
   .graph {
     flex: none;
     align-self: stretch;
-    padding-left: 6px;
+    padding-left: 10px;
     overflow: hidden;
   }
-  .subject {
+  .main {
     flex: 1;
     min-width: 0;
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: 4px;
   }
-  .subject .text {
+  .subject {
     overflow: hidden;
     text-overflow: ellipsis;
+    font-size: 13.5px;
+    color: var(--fg);
   }
-  .subject.merge .text {
+  .subject.merge {
     color: var(--fg-muted);
   }
-  .selected .subject.merge .text {
-    color: inherit;
+  .selected .subject {
+    color: var(--fg);
+    font-weight: 500;
   }
-  .list:focus-within .selected .subject .text {
-    font-weight: 600;
-  }
-  .author {
-    flex: none;
-    width: 170px;
+  .meta {
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 12px;
+    color: var(--fg-muted);
+  }
+  .author {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 200px;
+    margin-right: 2px;
     overflow: hidden;
   }
   .author span {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .sha {
+  .side {
     flex: none;
-    width: 64px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+  .sha {
+    padding: 1px 6px;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    border-radius: 4px;
   }
   .date {
-    flex: none;
-    width: 150px;
+    font-size: 12px;
+    color: var(--fg-muted);
     font-variant-numeric: tabular-nums;
   }
   .empty {

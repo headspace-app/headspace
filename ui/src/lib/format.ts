@@ -26,6 +26,19 @@ export function longDate(seconds: number, offsetMinutes: number): string {
   );
 }
 
+/** "just now", "12m ago", "3h ago", "2d ago", "5w ago", then a short date. */
+export function relativeTime(seconds: number, now = Date.now() / 1000): string {
+  const s = Math.max(0, now - seconds);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)}d ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / (86400 * 7))}w ago`;
+  const d = new Date(seconds * 1000);
+  const year = new Date(now * 1000).getFullYear() === d.getFullYear() ? '' : `, ${d.getFullYear()}`;
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}${year}`;
+}
+
 export const shortSha = (oid: string) => oid.slice(0, 7);
 
 /** Up to two initials for an avatar placeholder. */

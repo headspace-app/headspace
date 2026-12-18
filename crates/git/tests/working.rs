@@ -267,3 +267,17 @@ fn unstage_without_commits() {
         FileStatus::Untracked
     );
 }
+
+#[test]
+fn switch_branch_checks_out_and_reports_errors() {
+    let dir = repo();
+    let d = dir.path();
+    git(d, &["branch", "feature"]);
+    let g = Git::default();
+    g.switch_branch(d, "feature").unwrap();
+    assert_eq!(git(d, &["branch", "--show-current"]).trim(), "feature");
+    g.switch_branch(d, "main").unwrap();
+    assert_eq!(git(d, &["branch", "--show-current"]).trim(), "main");
+    assert!(g.switch_branch(d, "no-such-branch").is_err());
+    assert!(g.switch_branch(d, "--detach").is_err());
+}

@@ -1,144 +1,318 @@
 <script lang="ts">
-  // Main toolbar: icon-above-label buttons around a central status box (repo, branch,
-  // ahead/behind, progress). Repository actions stay disabled until a repository tab is open.
+  // Main toolbar, one row: branch switcher, git actions, search, settings.
+  // Actions that later phases implement (fetch, pull, push, branch, sync, terminal) are shown
+  // disabled for now; everything is disabled on a Repository Manager tab.
   import {
     Archive,
-    ArrowDownToLine,
-    ArrowUpFromLine,
+    ArrowDown,
+    ArrowUp,
+    ChevronsUpDown,
     Command,
-    Ellipsis,
-    GitBranchPlus,
+    Database,
+    GitBranch,
+    LoaderCircle,
+    Plus,
     RefreshCw,
-    SquareArrowOutUpRight,
+    Search,
+    Settings,
+    SquareTerminal,
+    X,
   } from '@lucide/svelte';
+  import type { Component } from 'svelte';
+  import type { RepoTab } from '../repo/repo.svelte';
+  import { popup, type MenuEntry } from '../ui/menu';
 
   interface Props {
-    /** Title line of the status box. */
-    title: string;
-    /** Second line of the status box. */
-    subtitle: string;
-    hasRepo: boolean;
+    repo: RepoTab | null;
     onQuickLaunch: () => void;
-    onMenu: () => void;
+    onSettings: () => void;
     onStash: () => void;
   }
-  let { title, subtitle, hasRepo, onQuickLaunch, onMenu, onStash }: Props = $props();
+  let { repo, onQuickLaunch, onSettings, onStash }: Props = $props();
+
+  const LATER = 'Arrives in a later build';
+
+  const branch = $derived.by(() => {
+    if (!repo) return null;
+    const h = repo.info.head;
+    if (h.unborn) return `${h.branch ?? 'main'} (no commits)`;
+    if (h.detached) return `detached ${h.oid?.slice(0, 7) ?? ''}`;
+    return h.branch ?? '';
+  });
+  const counts = $derived.by(() => {
+    if (!repo) return '';
+    const h = repo.info.head;
+    return [h.ahead ? `${h.ahead}↑` : '', h.behind ? `${h.behind}↓` : ''].filter(Boolean).join(' ');
+  });
+  const state = $derived(repo && repo.info.state !== 'clean' ? `${repo.info.state} in progress` : null);
+
+  /** Local branches; picking one switches to it (git refuses if local changes are in the way). */
+  function switcher() {
+    if (!repo) return;
+    const r = repo;
+    const branches = r.refs?.branches ?? [];
+    const entries: MenuEntry[] = branches.length
+      ? branches.map((b) => ({
+          label: `${b.isHead ? '✓ ' : '    '}${b.name}`,
+          enabled: !b.isHead && !r.busy,
+          action: () => void r.switchBranch(b.name),
+        }))
+      : [{ label: 'No branches yet', action: () => {}, enabled: false }];
+    void popup(entries);
+  }
 </script>
 
+{#snippet action(icon: Component, label: string, opts: { onclick?: () => void; title?: string; enabled?: boolean })}
+  {@const Icon = icon}
+  <button
+    class="action"
+    disabled={!repo || !(opts.enabled ?? false)}
+    title={opts.title ?? (opts.enabled ? label : `${label} — ${LATER}`)}
+    onclick={opts.onclick}
+  >
+    <span>{label}</span><Icon size={14} strokeWidth={1.8} />
+  </button>
+{/snippet}
+
 <header class="toolbar" data-tauri-drag-region>
-  <div class="group" data-tauri-drag-region>
-    <button class="tool" onclick={onQuickLaunch} title="Quick Launch (⌘P)">
-      <Command size={18} strokeWidth={1.6} /><span>Quick Launch</span>
-    </button>
-    <button class="tool" disabled={!hasRepo} title="Fetch">
-      <RefreshCw size={18} strokeWidth={1.6} /><span>Fetch</span>
-    </button>
-    <button class="tool" disabled={!hasRepo} title="Pull">
-      <ArrowDownToLine size={18} strokeWidth={1.6} /><span>Pull</span>
-    </button>
-    <button class="tool" disabled={!hasRepo} title="Push">
-      <ArrowUpFromLine size={18} strokeWidth={1.6} /><span>Push</span>
-    </button>
-    <button class="tool" disabled={!hasRepo} title="Stash local changes" onclick={onStash}>
-      <Archive size={18} strokeWidth={1.6} />
-      <span>Stash</span>
-    </button>
+  <button
+    class="switcher"
+    onclick={switcher}
+    disabled={!repo}
+    title={repo ? `Switch branch${state ? ` — ${state}` : ''}` : 'Open a repository to switch branches'}
+  >
+    <Database size={14} strokeWidth={1.8} />
+    {#if repo}
+      <span class="repo-name">{repo.info.name}</span>
+      <span class="sep">/</span>
+      <span class="branch-name"><GitBranch size={12} strokeWidth={2} />{branch}</span>
+      {#if counts}<span class="counts">{counts}</span>{/if}
+      {#if state}<span class="state">{state}</span>{/if}
+    {:else}
+      <span class="repo-name muted">No repository</span>
+    {/if}
+    <ChevronsUpDown size={13} class="chev" />
+  </button>
+
+  <div class="actions" data-tauri-drag-region>
+    {@render action(RefreshCw, 'Fetch', {})}
+    {@render action(ArrowDown, 'Pull', {})}
+    {@render action(ArrowUp, 'Push', {})}
+    {@render action(Plus, 'Branch', {})}
+    {@render action(Archive, 'Stash', { onclick: onStash, enabled: true, title: 'Stash local changes' })}
+    {@render action(RefreshCw, 'Sync', {})}
+    {@render action(SquareTerminal, 'Terminal', {})}
   </div>
 
-  <div class="status" data-tauri-drag-region>
-    <div class="status-title" data-tauri-drag-region>{title}</div>
-    <div class="status-sub" data-tauri-drag-region>{subtitle}</div>
+  <div class="spacer" data-tauri-drag-region>
+    {#if repo?.busy}<LoaderCircle size={15} class="spin" />{/if}
   </div>
 
-  <div class="group" data-tauri-drag-region>
-    <button class="tool" disabled={!hasRepo} title="New Branch">
-      <GitBranchPlus size={18} strokeWidth={1.6} /><span>New Branch</span>
-    </button>
-  </div>
+  <label class="search" class:disabled={!repo}>
+    <Search size={14} strokeWidth={1.8} />
+    {#if repo}
+      <input type="search" placeholder="Filter branches, tags, stashes…" bind:value={repo.filter} />
+      {#if repo.filter}<button class="clear" title="Clear" onclick={() => repo && (repo.filter = '')}><X size={12} /></button>{/if}
+    {:else}
+      <input type="search" placeholder="Filter branches, tags, stashes…" disabled />
+    {/if}
+  </label>
 
-  <div class="spacer" data-tauri-drag-region></div>
-
-  <div class="group" data-tauri-drag-region>
-    <button class="tool" disabled={!hasRepo} title="Open in Finder, Terminal or an editor">
-      <SquareArrowOutUpRight size={18} strokeWidth={1.6} /><span>Open in</span>
-    </button>
-    <button class="tool" onclick={onMenu} title="More">
-      <Ellipsis size={18} strokeWidth={1.6} /><span>More</span>
-    </button>
-  </div>
+  <button class="icon" onclick={onQuickLaunch} title="Quick Launch (⌘P)"><Command size={16} strokeWidth={1.7} /></button>
+  <button class="icon" onclick={onSettings} title="Settings (⌘,)"><Settings size={16} strokeWidth={1.7} /></button>
 </header>
 
 <style>
   .toolbar {
+    flex: none;
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 64px;
+    gap: 10px;
+    height: 48px;
     padding: 0 12px;
     background: var(--bg-toolbar);
     border-bottom: 1px solid var(--border);
     box-sizing: border-box;
   }
-  .group {
+  .switcher {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 380px;
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 7px;
+    height: 30px;
+    padding: 0 10px;
+    font: inherit;
+    color: var(--fg);
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    white-space: nowrap;
+  }
+  .switcher:hover:not(:disabled) {
+    border-color: var(--border-strong);
+  }
+  .switcher:disabled {
+    opacity: 0.6;
+  }
+  .switcher :global(svg) {
+    flex: none;
+    color: var(--fg-muted);
+  }
+  .repo-name {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sep {
+    color: var(--fg-faint);
+  }
+  .branch-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    color: var(--fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .counts,
+  .state {
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .counts {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .state {
+    color: var(--status-conflict);
+    background: color-mix(in srgb, var(--status-conflict) 16%, transparent);
+  }
+  .muted {
+    color: var(--fg-muted);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .action {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--fg);
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .action :global(svg) {
+    color: var(--fg-muted);
+  }
+  .action:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--bg-hover);
+  }
+  .action:active:not(:disabled) {
+    background: var(--bg-active);
+  }
+  .action:disabled {
+    opacity: 0.45;
   }
   .spacer {
     flex: 1;
     align-self: stretch;
-  }
-  .tool {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 3px;
-    min-width: 52px;
-    padding: 5px 8px 4px;
-    font: inherit;
-    font-size: 11px;
+    justify-content: center;
+    color: var(--fg-muted);
+  }
+  .spacer :global(.spin) {
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .search {
+    flex: 0 1 260px;
+    min-width: 140px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 8px;
+    color: var(--fg-muted);
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    box-sizing: border-box;
+  }
+  .search:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .search.disabled {
+    opacity: 0.5;
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    background: none;
+    border: none;
+    box-shadow: none;
+  }
+  .search input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .clear {
+    display: flex;
+    padding: 2px;
+    color: var(--fg-muted);
+    background: none;
+    border: none;
+    border-radius: 4px;
+  }
+  .clear:hover {
+    background: var(--bg-active);
+  }
+  .icon {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
     color: var(--fg-muted);
     background: none;
     border: none;
     border-radius: 6px;
   }
-  .tool :global(svg) {
+  .icon:hover {
     color: var(--fg);
-  }
-  .tool:hover:not(:disabled) {
     background: var(--bg-hover);
   }
-  .tool:active:not(:disabled) {
-    background: var(--bg-active);
-  }
-  .tool:disabled {
-    opacity: 0.4;
-  }
-  .status {
-    flex: 0 1 420px;
-    min-width: 180px;
-    height: 46px;
-    margin: 0 8px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    background: var(--bg-status);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .status-title {
-    font-weight: 600;
-  }
-  .status-sub {
-    font-size: 12px;
-    color: var(--fg-muted);
-  }
-  .status-title,
-  .status-sub {
-    max-width: 95%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+
+  /* Narrow windows: drop labels before anything overflows. */
+  @media (max-width: 1100px) {
+    .action span {
+      display: none;
+    }
+    .action {
+      padding: 0 8px;
+    }
   }
 </style>

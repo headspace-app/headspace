@@ -6,6 +6,8 @@ interface Panes {
   sidebar: number;
   /** Height of the commit list above the details. */
   commitList: number;
+  /** Width of the commit info next to its diff. */
+  commitInfo: number;
   /** Width of file lists next to diffs. */
   fileList: number;
   /** Width of the Local Changes column (file lists and commit box). */
@@ -14,7 +16,7 @@ interface Panes {
   unstagedShare: number;
 }
 
-const defaults: Panes = { sidebar: 240, commitList: 360, fileList: 300, changesList: 340, unstagedShare: 0.5 };
+const defaults: Panes = { sidebar: 240, commitList: 400, commitInfo: 420, fileList: 300, changesList: 340, unstagedShare: 0.5 };
 
 function load(): Panes {
   try {

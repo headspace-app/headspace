@@ -73,6 +73,7 @@ fn main() {
             working::repo_stash_save,
             working::repo_stash_apply,
             working::repo_stash_drop,
+            working::repo_switch_branch,
             working::repo_ignore,
             working::repo_reveal,
         ])

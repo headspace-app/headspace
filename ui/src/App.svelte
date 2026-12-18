@@ -42,19 +42,6 @@
     settings: () => (settingsOpen = true),
   };
 
-  const status = $derived.by(() => {
-    if (!repo) return { title: 'Welcome to Headspace!', subtitle: 'Open a repository to start' };
-    const h = repo.info.head;
-    const where = h.unborn
-      ? `${h.branch ?? 'main'} (no commits yet)`
-      : h.detached
-        ? `Detached at ${h.oid?.slice(0, 7)}`
-        : (h.branch ?? '');
-    const counts = [h.ahead ? `${h.ahead}↑` : '', h.behind ? `${h.behind}↓` : ''].filter(Boolean).join(' ');
-    const state = repo.info.state !== 'clean' ? ` · ${repo.info.state} in progress` : '';
-    return { title: repo.title, subtitle: `${where}${counts ? '  ' + counts : ''}${state}` };
-  });
-
   $effect(() => applyTheme(settings.current.appearance.theme, systemDark));
 
   onMount(() => {
@@ -77,46 +64,44 @@
 </script>
 
 <div class="window">
-  {#if sidebarVisible}
-    <Sidebar width={panes.sidebar}>
-      {#if repo}
-        {#key repo}<RepoSidebar {repo} />{/key}
-      {:else}
-        <ManagerSidebar />
-      {/if}
-    </Sidebar>
-    <Splitter axis="x" size={panes.sidebar} min={180} max={480} onchange={(s) => setPane('sidebar', s)} />
+  <TabBar {tabs} onclose={(id) => workspace.closeTab(id)} onchange={() => workspace.persist()} />
+  <Toolbar
+    {repo}
+    onQuickLaunch={() => runCommand(handlers, 'quick-launch')}
+    onSettings={() => (settingsOpen = true)}
+    onStash={() => (stashOpen = true)}
+  />
+  {#if settings.warning || workspace.message}
+    <div class="warning">
+      <span>{settings.warning ?? workspace.message}</span>
+      <button
+        class="btn"
+        onclick={() => {
+          if (settings.warning) settings.warning = null;
+          else workspace.message = null;
+        }}>Dismiss</button
+      >
+    </div>
   {/if}
-  <main class:no-sidebar={!sidebarVisible}>
-    <Toolbar
-      title={status.title}
-      subtitle={status.subtitle}
-      hasRepo={!!repo}
-      onQuickLaunch={() => runCommand(handlers, 'quick-launch')}
-      onMenu={() => (settingsOpen = true)}
-      onStash={() => (stashOpen = true)}
-    />
-    <TabBar {tabs} onclose={(id) => workspace.closeTab(id)} onchange={() => workspace.persist()} />
-    {#if settings.warning || workspace.message}
-      <div class="warning">
-        <span>{settings.warning ?? workspace.message}</span>
-        <button
-          class="btn"
-          onclick={() => {
-            if (settings.warning) settings.warning = null;
-            else workspace.message = null;
-          }}>Dismiss</button
-        >
-      </div>
+  <div class="body">
+    {#if sidebarVisible}
+      <Sidebar width={panes.sidebar}>
+        {#if repo}
+          {#key repo}<RepoSidebar {repo} />{/key}
+        {:else}
+          <ManagerSidebar />
+        {/if}
+      </Sidebar>
+      <Splitter axis="x" size={panes.sidebar} min={180} max={480} onchange={(s) => setPane('sidebar', s)} />
     {/if}
-    <section class="content">
+    <main class="content">
       {#if repo}
         {#key repo}<RepoView {repo} />{/key}
       {:else}
         <Welcome onclone={() => (cloneOpen = true)} />
       {/if}
-    </section>
-  </main>
+    </main>
+  </div>
 </div>
 
 <SettingsDialog bind:open={settingsOpen} />
@@ -126,24 +111,21 @@
 <style>
   .window {
     display: flex;
+    flex-direction: column;
     height: 100%;
   }
-  main {
+  .body {
     flex: 1;
-    min-width: 0;
+    min-height: 0;
     display: flex;
-    flex-direction: column;
-  }
-  /* Keep the toolbar clear of the traffic lights when the sidebar is hidden. */
-  main.no-sidebar :global(.toolbar) {
-    padding-left: 84px;
   }
   .content {
     flex: 1;
-    min-height: 0;
+    min-width: 0;
     overflow: hidden;
   }
   .warning {
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: space-between;

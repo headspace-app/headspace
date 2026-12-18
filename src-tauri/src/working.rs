@@ -223,6 +223,17 @@ pub async fn repo_stash_drop(
     blocking(move || Ok(git.stash_drop(&dir, index)?)).await
 }
 
+#[tauri::command]
+pub async fn repo_switch_branch(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    branch: String,
+) -> CmdResult {
+    let (dir, _, git) = context(&repos, &config, id)?;
+    blocking(move || Ok(git.switch_branch(&dir, &branch)?)).await
+}
+
 /// Add a pattern to the repository's top-level `.gitignore`.
 #[tauri::command]
 pub async fn repo_ignore(

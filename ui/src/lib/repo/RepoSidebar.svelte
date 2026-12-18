@@ -1,16 +1,16 @@
 <script lang="ts">
-  // Repository sidebar: Local Changes, All Commits, then branches, remotes, tags, stashes,
-  // submodules and worktrees. Clicking a ref selects its commit in the list.
+  // Repository sidebar: the working copy's changes, local branches, each remote's branches, tags, stashes, submodules and worktrees. Clicking a ref selects its
+  // commit in the list. The toolbar search filters the refs.
   import {
     Archive,
     Check,
     ChevronDown,
     ChevronRight,
+    CirclePlus,
     FileDiff,
     Folder,
     FolderOpen,
     GitBranch,
-    GitCommitHorizontal,
     Layers,
     Package,
     Tag,
@@ -26,11 +26,10 @@
 
   let { repo }: { repo: RepoTab } = $props();
 
-  let filter = $state('');
   const closedSections = new SvelteSet<string>();
   const closedFolders = new SvelteSet<string>();
 
-  const q = $derived(filter.trim().toLowerCase());
+  const q = $derived(repo.filter.trim().toLowerCase());
   const match = (name: string) => !q || name.toLowerCase().includes(q);
 
   const branches = $derived(buildTree((repo.refs?.branches ?? []).filter((b) => match(b.name)), (b) => b.name));
@@ -81,13 +80,16 @@
   }
 </script>
 
-{#snippet section(key: string, title: string, count: number, body: Snippet)}
+{#snippet section(key: string, title: string, count: number, body: Snippet, extra?: Snippet)}
   <div class="section">
-    <button class="section-head" onclick={() => toggle(closedSections, key)}>
-      {#if sectionOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
-      {title}
-      {#if !sectionOpen(key) && count}<span class="count">{count}</span>{/if}
-    </button>
+    <div class="section-head">
+      <button class="section-toggle" onclick={() => toggle(closedSections, key)}>
+        <span class="section-title">{title}</span>
+        {#if !sectionOpen(key) && count}<span class="count">{count}</span>{/if}
+        <span class="chev">{#if sectionOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}</span>
+      </button>
+      {#if extra}{@render extra()}{/if}
+    </div>
     {#if sectionOpen(key)}{@render body()}{/if}
   </div>
 {/snippet}
@@ -97,7 +99,8 @@
   <button
     class="item"
     class:selected={!!oid && oid === selectedOid}
-    style:padding-left="{18 + depth * 14}px"
+    class:current={opts.current}
+    style:padding-left="{8 + depth * 14}px"
     title={opts.title ?? label}
     onclick={opts.onclick ?? (() => oid && void repo.selectOid(oid))}
     oncontextmenu={(e) => {
@@ -106,17 +109,18 @@
       opts.oncontext();
     }}
   >
-    {#if opts.current}<Check size={14} strokeWidth={3} class="current" />{:else}<Icon size={14} strokeWidth={1.6} />{/if}
-    <span class="label" class:bold={opts.current}>{label}</span>
+    <Icon size={14} strokeWidth={1.7} />
+    <span class="label">{label}</span>
     {#if opts.hint}<span class="hint">{opts.hint}</span>{/if}
+    {#if opts.current}<Check size={14} strokeWidth={2.4} class="check" />{/if}
   </button>
 {/snippet}
 
 {#snippet folder(key: string, name: string, depth: number)}
-  <button class="item" style:padding-left="{6 + depth * 14}px" onclick={() => toggle(closedFolders, key)}>
-    {#if folderOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
-    {#if folderOpen(key)}<FolderOpen size={14} strokeWidth={1.6} />{:else}<Folder size={14} strokeWidth={1.6} />{/if}
+  <button class="item" style:padding-left="{8 + depth * 14}px" onclick={() => toggle(closedFolders, key)}>
+    {#if folderOpen(key)}<FolderOpen size={14} strokeWidth={1.7} />{:else}<Folder size={14} strokeWidth={1.7} />{/if}
     <span class="label">{name}</span>
+    <span class="chev">{#if folderOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}</span>
   </button>
 {/snippet}
 
@@ -141,39 +145,37 @@
       {@render folder(`r:${remote}/${n.path}`, n.name, depth)}
       {#if folderOpen(`r:${remote}/${n.path}`)}{@render remoteNodes(remote, n.children, depth + 1)}{/if}
     {:else}
-      {@render item(depth, GitBranch, n.name, n.item.oid, { title: n.item.fullName })}
+      {@render item(depth, GitBranch, depth === 0 ? n.item.fullName : n.name, n.item.oid, { title: n.item.fullName })}
     {/if}
   {/each}
 {/snippet}
 
 <div class="repo-sidebar">
-  <div class="repo-name" title={repo.info.path}>{repo.info.name}</div>
-
-  <button class="view" class:active={repo.view === 'changes'} onclick={() => (repo.view = 'changes')}>
-    <FileDiff size={15} strokeWidth={1.6} /> Local Changes {#if repo.changeCount}({repo.changeCount.toLocaleString()}){/if}
-  </button>
-  <button class="view" class:active={repo.view === 'commits'} onclick={() => (repo.view = 'commits')}>
-    <GitCommitHorizontal size={15} strokeWidth={1.6} /> All Commits
-  </button>
-
-  <input class="filter" type="search" placeholder="Filter" bind:value={filter} />
+  {#snippet workingBody()}
+    <button class="item" class:selected={repo.view === 'changes'} onclick={() => (repo.view = 'changes')}>
+      <FileDiff size={14} strokeWidth={1.7} />
+      <span class="label">Changes{#if repo.changeCount} ({repo.changeCount.toLocaleString()} {repo.changeCount === 1 ? 'file' : 'files'}){/if}</span>
+      {#if repo.changeCount}<span class="badge">{repo.changeCount.toLocaleString()}</span>{/if}
+    </button>
+  {/snippet}
+  {@render section('working', 'Working Copy', repo.changeCount, workingBody)}
 
   {#if repo.error}<p class="error">{repo.error}</p>{/if}
 
   {#snippet branchBody()}
     {#if branches.length}{@render branchNodes(branches, 0)}{:else}<div class="none">{q ? 'No matches' : 'No branches yet'}</div>{/if}
   {/snippet}
-  {@render section('branches', 'Branches', repo.refs?.branches.length ?? 0, branchBody)}
+  {#snippet newBranch()}
+    <button class="head-action" title="New Branch — arrives in a later build" disabled><CirclePlus size={14} strokeWidth={1.7} /></button>
+  {/snippet}
+  {@render section('branches', 'Local Branches', repo.refs?.branches.length ?? 0, branchBody, newBranch)}
 
-  {#if remotes.length}
+  {#each remotes as r (r.name)}
     {#snippet remoteBody()}
-      {#each remotes as r (r.name)}
-        {@render folder(`remote:${r.name}`, r.name, 0)}
-        {#if folderOpen(`remote:${r.name}`)}{@render remoteNodes(r.name, r.tree, 1)}{/if}
-      {/each}
+      {#if r.tree.length}{@render remoteNodes(r.name, r.tree, 0)}{:else}<div class="none">{q ? 'No matches' : 'No branches'}</div>{/if}
     {/snippet}
-    {@render section('remotes', 'Remotes', remotes.length, remoteBody)}
-  {/if}
+    {@render section(`remote:${r.name}`, `Remote Branches (${r.name})`, r.branches.length, remoteBody)}
+  {/each}
 
   {#if tags.length}
     {#snippet tagBody()}
@@ -184,7 +186,7 @@
 
   {#if stashes.length}
     {#snippet stashBody()}
-      {#each stashes as s (s.oid)}{@render item(0, Archive, s.message, s.oid, {
+      {#each stashes as s (s.oid)}{@render item(0, Archive, `Stash @{${s.index}}: ${s.message}`, s.oid, {
         title: `stash@{${s.index}}: ${s.message}`,
         onclick: () => void repo.showCommit(s.oid),
         oncontext: () => stashMenu(s),
@@ -213,7 +215,6 @@
     {/snippet}
     {@render section('worktrees', 'Worktrees', worktrees.length, wtBody)}
   {/if}
-
 </div>
 
 <style>
@@ -221,65 +222,74 @@
     display: flex;
     flex-direction: column;
   }
-  .repo-name {
-    padding: 0 8px 6px;
-    font-size: 15px;
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .view {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 28px;
-    padding: 0 10px;
-    font: inherit;
-    font-size: 14px;
-    color: var(--fg);
-    text-align: left;
-    background: none;
-    border: none;
-    border-radius: 6px;
-  }
-  .view:hover {
-    background: var(--bg-hover);
-  }
-  .view.active {
-    background: var(--bg-active);
-  }
-  .filter {
-    margin: 10px 2px 6px;
-  }
   .section {
-    margin-top: 6px;
+    margin-top: 10px;
+  }
+  .section:first-child {
+    margin-top: 4px;
   }
   .section-head {
     display: flex;
     align-items: center;
-    gap: 4px;
-    width: 100%;
+    padding-right: 4px;
+  }
+  .section-toggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     height: 26px;
-    padding: 0 4px;
+    padding: 0 6px;
     font: inherit;
+    font-size: 11px;
     font-weight: 600;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
     color: var(--fg-muted);
     text-align: left;
     background: none;
     border: none;
   }
-  .count {
+  .section-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .section-toggle .chev {
     margin-left: auto;
-    font-weight: 400;
-    font-size: 12px;
+    display: flex;
+    opacity: 0;
+  }
+  .section-head:hover .chev {
+    opacity: 1;
+  }
+  .count {
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--fg-faint);
+  }
+  .head-action {
+    display: flex;
+    padding: 3px;
+    color: var(--fg-muted);
+    background: none;
+    border: none;
+    border-radius: 5px;
+  }
+  .head-action:hover:not(:disabled) {
+    color: var(--fg);
+    background: var(--bg-hover);
+  }
+  .head-action:disabled {
+    opacity: 0.5;
   }
   .item {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     width: 100%;
-    height: 26px;
+    height: 27px;
     padding-right: 8px;
     font: inherit;
     color: var(--fg);
@@ -294,12 +304,19 @@
   .item.selected {
     background: var(--bg-active);
   }
+  .item.current {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
   .item :global(svg) {
     flex: none;
     color: var(--fg-muted);
   }
-  .item :global(.current) {
-    color: var(--fg);
+  .item :global(.check) {
+    color: var(--accent);
+  }
+  .item .chev {
+    display: flex;
+    color: var(--fg-faint);
   }
   .label {
     flex: 1;
@@ -308,17 +325,31 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .bold {
-    font-weight: 600;
+  .current .label {
+    font-weight: 500;
   }
   .hint {
     flex: none;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--fg-muted);
     font-variant-numeric: tabular-nums;
   }
+  .badge {
+    flex: none;
+    min-width: 18px;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+    color: #fff;
+    background: var(--status-added);
+    border-radius: 9px;
+    box-sizing: border-box;
+    font-variant-numeric: tabular-nums;
+  }
   .none {
-    padding: 2px 22px;
+    padding: 2px 30px;
     font-size: 12px;
     color: var(--fg-faint);
   }
