@@ -5,6 +5,7 @@ import * as ipc from '../ipc';
 import type {
   CommitDetails,
   HistoryRow,
+  HostedRemote,
   LineAction,
   LineRef,
   Operation,
@@ -59,6 +60,10 @@ export class RepoTab {
   cancellable = $state(false);
   /** The merge, rebase, cherry-pick or revert in progress. */
   operation = $state<Operation | null>(null);
+  /** Remotes on GitHub (or another hosting service), `origin` first. */
+  hosted = $state<HostedRemote[]>([]);
+  /** The Pull Requests view: open one at this number when it next shows. */
+  pullToShow = $state<{ remote: string; number: number } | null>(null);
   /** The commit message being written. */
   draft = $state({ subject: '', body: '', amend: false, loadedFromHead: false, loadedFromOperation: false });
 
@@ -88,6 +93,17 @@ export class RepoTab {
     } catch (e) {
       this.error = `Could not read branches: ${e}`;
     }
+    await this.loadHosted();
+  }
+
+  /** Which remotes are on GitHub, and the accounts for them (again after signing in). */
+  async loadHosted() {
+    this.hosted = await ipc.repoHostedRemotes(this.id).catch(() => []);
+  }
+
+  /** The web page for `#123` links in commit messages: origin's repository. */
+  get webUrl(): string | null {
+    return this.hosted[0]?.webUrl ?? null;
   }
 
   async loadStatus() {

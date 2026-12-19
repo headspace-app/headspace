@@ -468,3 +468,153 @@ export const repoContributors = (id: RepoId) => invoke<Contributor[]>('repo_cont
 export const repoReadFile = (id: RepoId, path: string) => invoke<string>('repo_read_file', { id, path });
 export const repoResolveFile = (id: RepoId, path: string, content: string) =>
   invoke<void>('repo_resolve_file', { id, path, content });
+
+// ---- Accounts and pull requests (Phase 6)
+
+export const openUrl = (url: string) => invoke<void>('open_url', { url });
+
+export interface Account {
+  /** `github:<host>:<login>`. */
+  id: string;
+  provider: 'github';
+  host: string;
+  login: string;
+  name: string | null;
+}
+
+export interface AccountList {
+  accounts: Account[];
+  /** Signing in with the browser is set up in this build (github.com). */
+  browserSignIn: boolean;
+}
+
+export interface DeviceCode {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  interval: number;
+}
+
+export const accountsList = () => invoke<AccountList>('accounts_list');
+export const accountAddToken = (host: string, token: string) => invoke<Account>('account_add_token', { host, token });
+export const accountSignInStart = () => invoke<DeviceCode>('account_sign_in_start');
+export const accountSignInFinish = (code: DeviceCode) => invoke<Account>('account_sign_in_finish', { code });
+export const accountSignInCancel = () => invoke<void>('account_sign_in_cancel');
+export const accountRemove = (id: string) => invoke<void>('account_remove', { id });
+
+export interface RemoteRepo {
+  host: string;
+  owner: string;
+  name: string;
+}
+
+export interface HostedRemote {
+  remote: string;
+  repo: RemoteRepo;
+  webUrl: string;
+  /** On github.com, or on a host with a signed-in account. */
+  github: boolean;
+  account: Account | null;
+}
+
+export type PullState = 'open' | 'closed' | 'all';
+
+export interface PullSummary {
+  number: number;
+  title: string;
+  state: 'open' | 'closed' | 'merged';
+  draft: boolean;
+  author: string;
+  created: number;
+  updated: number;
+  headRef: string;
+  /** `owner/name` of the repository with the changes; null when it was deleted. */
+  headRepo: string | null;
+  headSha: string;
+  baseRef: string;
+  url: string;
+  labels: string[];
+  reviewers: string[];
+}
+
+export interface PullDetail extends PullSummary {
+  body: string;
+  additions: number;
+  deletions: number;
+  changedFiles: number;
+  commits: number;
+  mergeable: boolean | null;
+}
+
+export interface PullFile {
+  path: string;
+  previousPath: string | null;
+  status: 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed' | 'unchanged';
+  additions: number;
+  deletions: number;
+  patch: string | null;
+}
+
+export interface PullCommit {
+  sha: string;
+  summary: string;
+  author: string;
+  time: number;
+}
+
+export interface Review {
+  author: string;
+  state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING';
+  time: number;
+}
+
+export type CheckState = 'success' | 'failure' | 'pending' | 'neutral' | 'skipped';
+
+export interface Check {
+  name: string;
+  state: CheckState;
+  detail: string | null;
+  url: string | null;
+}
+
+export interface PullView {
+  detail: PullDetail;
+  files: PullFile[];
+  commits: PullCommit[];
+  reviews: Review[];
+  checks: Check[];
+  checksError: string | null;
+}
+
+export interface NewPull {
+  title: string;
+  body: string;
+  head: string;
+  base: string;
+  draft: boolean;
+}
+
+export interface PullDefaults {
+  base: string | null;
+  branches: string[];
+}
+
+export const repoHostedRemotes = (id: RepoId) => invoke<HostedRemote[]>('repo_hosted_remotes', { id });
+export const repoPullRequests = (id: RepoId, remote: string, state: PullState, page: number) =>
+  invoke<PullSummary[]>('repo_pull_requests', { id, remote, state, page });
+export const repoPullRequest = (id: RepoId, remote: string, number: number) =>
+  invoke<PullView>('repo_pull_request', { id, remote, number });
+export const repoCreatePullRequest = (id: RepoId, remote: string, pull: NewPull) =>
+  invoke<PullSummary>('repo_create_pull_request', { id, remote, pull });
+export const repoPullRequestDefaults = (id: RepoId, remote: string) =>
+  invoke<PullDefaults>('repo_pull_request_defaults', { id, remote });
+/** False: the local branch has commits of its own and was not updated. */
+export const repoCheckoutPullRequest = (
+  id: RepoId,
+  remote: string,
+  number: number,
+  head: string | null,
+  branch: string,
+  onProgress: (l: string) => void,
+) => invoke<boolean>('repo_checkout_pull_request', { id, remote, number, head, branch, progress: channel(onProgress) });

@@ -90,6 +90,27 @@ pub async fn repo_fetch(
     .await
 }
 
+/// Check out a pull request (see `Git::checkout_pull`). False: the existing local branch has
+/// commits of its own and was not updated.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn repo_checkout_pull_request(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    askpass: State<'_, Arc<Askpass>>,
+    id: u32,
+    remote: String,
+    number: u64,
+    head: Option<String>,
+    branch: String,
+    progress: Channel<String>,
+) -> CmdResult<bool> {
+    network(&repos, &config, &askpass, id, progress, move |g, d, p| {
+        g.checkout_pull(d, &remote, number, head.as_deref(), &branch, p)
+    })
+    .await
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn repo_pull(

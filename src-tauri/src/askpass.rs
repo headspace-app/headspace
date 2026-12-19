@@ -7,6 +7,9 @@
 //! Each git operation gets its own socket and a random token, so only the git started by
 //! that operation can ask. Answers are never stored here; git's credential helper (e.g. the
 //! macOS keychain) remembers them if it is configured to.
+//!
+//! git's HTTPS questions for a host with a signed-in account (Settings → Accounts) are
+//! answered without asking: the account's login and token.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
@@ -43,23 +46,62 @@ pub struct Prompt {
 /// Shows a prompt to the user (the app emits the `askpass` event); false if it couldn't.
 type Show = Box<dyn Fn(&Prompt) -> bool + Send + Sync>;
 
+/// What git asks for over HTTPS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Username,
+    Password,
+}
+
+/// Answers a question without asking (from a signed-in account), given the field and host.
+type Known = Box<dyn Fn(Field, &str) -> Option<String> + Send + Sync>;
+
+/// `Username for 'https://github.com': ` and `Password for 'https://me@github.com': `: which
+/// field, for which host (lowercase, without user or port). Only HTTPS.
+pub fn git_question(prompt: &str) -> Option<(Field, String)> {
+    let p = prompt.trim();
+    let (field, rest) = if let Some(r) = p.strip_prefix("Username for '") {
+        (Field::Username, r)
+    } else {
+        (Field::Password, p.strip_prefix("Password for '")?)
+    };
+    let url = rest.split('\'').next()?;
+    let authority = url.strip_prefix("https://")?.split('/').next()?;
+    let host = authority
+        .rsplit('@')
+        .next()?
+        .split(':')
+        .next()?
+        .to_lowercase();
+    (!host.is_empty()).then_some((field, host))
+}
+
 pub struct Askpass {
     show: Show,
+    known: Known,
     pending: Mutex<HashMap<u64, mpsc::Sender<Option<String>>>>,
     next: AtomicU64,
 }
 
 impl Askpass {
-    pub fn new(show: impl Fn(&Prompt) -> bool + Send + Sync + 'static) -> Arc<Self> {
+    pub fn new(
+        show: impl Fn(&Prompt) -> bool + Send + Sync + 'static,
+        known: impl Fn(Field, &str) -> Option<String> + Send + Sync + 'static,
+    ) -> Arc<Self> {
         Arc::new(Self {
             show: Box::new(show),
+            known: Box::new(known),
             pending: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
         })
     }
 
-    /// Ask the user and wait for the answer (`None` when cancelled or timed out).
+    /// Answer from a signed-in account, or ask the user and wait for the answer (`None` when
+    /// cancelled or timed out).
     fn ask(&self, prompt: &str) -> Option<String> {
+        if let Some(answer) = git_question(prompt).and_then(|(f, host)| (self.known)(f, &host)) {
+            return Some(answer);
+        }
         let request = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
         self.pending.lock().insert(request, tx);
@@ -343,6 +385,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_git_questions() {
+        let gh = |f| Some((f, "github.com".to_owned()));
+        assert_eq!(
+            git_question("Username for 'https://github.com': "),
+            gh(Field::Username)
+        );
+        assert_eq!(
+            git_question("Password for 'https://imraheel@github.com': "),
+            gh(Field::Password)
+        );
+        assert_eq!(
+            git_question("Password for 'https://me@Git.Corp.example:8443': "),
+            Some((Field::Password, "git.corp.example".to_owned()))
+        );
+        assert_eq!(git_question("Password for 'http://github.com': "), None);
+        assert_eq!(
+            git_question("Enter passphrase for key '/Users/me/.ssh/id_ed25519': "),
+            None
+        );
+        assert_eq!(git_question("Username for 'https://': "), None);
+    }
+
+    #[test]
     fn secret_prompts() {
         assert!(is_secret("Password for 'https://me@github.com': "));
         assert!(is_secret(
@@ -358,16 +423,40 @@ mod tests {
     fn answering(reply: Option<&'static str>) -> Arc<Askpass> {
         let slot: Arc<Mutex<Option<Arc<Askpass>>>> = Arc::new(Mutex::new(None));
         let s = slot.clone();
-        let a = Askpass::new(move |p| {
-            let (s, request) = (s.clone(), p.request);
-            std::thread::spawn(move || {
-                let a = s.lock().clone().unwrap();
-                a.answer(request, reply.map(str::to_owned));
-            });
-            true
-        });
+        let a = Askpass::new(
+            move |p| {
+                let (s, request) = (s.clone(), p.request);
+                std::thread::spawn(move || {
+                    let a = s.lock().clone().unwrap();
+                    a.answer(request, reply.map(str::to_owned));
+                });
+                true
+            },
+            |f, host| match (f, host) {
+                (Field::Password, "github.com") => Some("account-token".to_owned()),
+                _ => None,
+            },
+        );
         *slot.lock() = Some(a.clone());
         a
+    }
+
+    #[test]
+    fn answers_from_accounts_without_asking() {
+        // The user would answer "typed"; the account answers first for github.com only.
+        let a = answering(Some("typed"));
+        assert_eq!(
+            a.ask("Password for 'https://me@github.com': ").as_deref(),
+            Some("account-token")
+        );
+        assert_eq!(
+            a.ask("Username for 'https://github.com': ").as_deref(),
+            Some("typed")
+        );
+        assert_eq!(
+            a.ask("Password for 'https://gitlab.com': ").as_deref(),
+            Some("typed")
+        );
     }
 
     fn round_trip(session: &Session) -> (Option<String>, Option<String>) {

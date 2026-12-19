@@ -2,7 +2,7 @@
   // A repository tab's content: a row of view tabs (Commits, Branches, Pull Requests, File
   // Tree, Contributors) over the view, or Local Changes when the sidebar's Changes item is
   // selected. Commits is the commit list over the commit pane (info and diff side by side).
-  import { FolderTree, GitPullRequest } from '@lucide/svelte';
+  import { FolderTree } from '@lucide/svelte';
   import BranchesView from '../branches/BranchesView.svelte';
   import LocalChanges from '../changes/LocalChanges.svelte';
   import OperationBanner from '../changes/OperationBanner.svelte';
@@ -10,6 +10,7 @@
   import CommitPanel from '../commits/CommitPanel.svelte';
   import ContributorsView from '../contributors/ContributorsView.svelte';
   import FileTreeView from '../commits/FileTreeView.svelte';
+  import PullsView from '../pulls/PullsView.svelte';
   import { shortSha } from '../format';
   import { panes, setPane } from '../ui/panes.svelte';
   import Placeholder from '../ui/Placeholder.svelte';
@@ -70,7 +71,7 @@
     {:else if repo.view === 'branches'}
       <BranchesView {repo} />
     {:else if repo.view === 'pulls'}
-      <Placeholder icon={GitPullRequest} title="Pull Requests" text="Pull requests from GitHub and GitLab arrive with account support in a later build." />
+      <PullsView {repo} />
     {:else}
       <ContributorsView {repo} />
     {/if}

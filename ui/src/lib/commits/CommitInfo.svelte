@@ -1,6 +1,7 @@
 <script lang="ts">
   // The left side of the commit pane: subject, author and committer, date, SHA, parents, refs,
   // message body, then the changed files; the selected file's diff shows to the right.
+  import Linked from '../pulls/Linked.svelte';
   import { Copy } from '@lucide/svelte';
   import { writeText } from '../clipboard';
   import FileList from '../files/FileList.svelte';
@@ -48,7 +49,7 @@
 
 <div class="info">
   <div class="top">
-    <div class="subject selectable">{details.summary}</div>
+    <div class="subject selectable"><Linked text={details.summary} webUrl={repo.webUrl} /></div>
 
     <dl>
       {@render person('Author', details.author)}
@@ -74,7 +75,7 @@
       {/if}
     </dl>
 
-    {#if details.body}<div class="body selectable">{details.body}</div>{/if}
+    {#if details.body}<div class="body selectable"><Linked text={details.body} webUrl={repo.webUrl} /></div>{/if}
   </div>
 
   <div class="files-head">

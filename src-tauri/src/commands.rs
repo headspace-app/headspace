@@ -6,6 +6,8 @@ use serde::{Serialize, Serializer};
 pub enum CommandError {
     #[error(transparent)]
     Git(#[from] headspace_git::Error),
+    #[error(transparent)]
+    Hosting(#[from] headspace_hosting::HostingError),
     #[error("{0}")]
     Other(String),
 }
@@ -47,4 +49,12 @@ pub fn app_info(app: tauri::AppHandle) -> AppInfo {
 pub async fn git_check(config: tauri::State<'_, crate::config::AppConfig>) -> CmdResult<String> {
     let git = headspace_git::cli::Git::new(config.settings().git.executable.as_deref());
     blocking(move || Ok(git.version()?)).await
+}
+
+/// Open a web page (a pull request, a remote's page) in the default browser.
+#[tauri::command]
+pub fn open_url(url: String) -> CmdResult {
+    let launches = crate::platform::browser(crate::platform::CURRENT, &url)
+        .ok_or_else(|| CommandError::Other("Only web links can be opened.".into()))?;
+    crate::platform::run(&launches)
 }

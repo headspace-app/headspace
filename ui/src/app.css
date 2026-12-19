@@ -25,6 +25,10 @@
   --selection-inactive: #dfe3ea;
   --row-selected: #e8effd;
   --danger: #dc2626;
+  /* States: passed / approved / open, waiting, merged. */
+  --success: #15803d;
+  --warning: #b45309;
+  --merged: #7c3aed;
   /* Diff: whole-line and changed-word backgrounds. */
   --diff-del-bg: #fde8e8;
   --diff-del-word: #f9b9b9;
@@ -84,6 +88,9 @@
   --selection-inactive: #2e333c;
   --row-selected: #232a36;
   --danger: #f2555a;
+  --success: #3fb950;
+  --warning: #d29922;
+  --merged: #a371f7;
   --diff-del-bg: #3a2327;
   --diff-del-word: #6e3238;
   --diff-add-bg: #1d3626;

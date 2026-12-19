@@ -1,6 +1,7 @@
 // Prevents an extra console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accounts;
 mod askpass;
 mod commands;
 mod config;
@@ -9,6 +10,7 @@ mod history;
 mod menu;
 mod ops;
 mod platform;
+mod pulls;
 mod repo;
 mod state;
 mod watcher;
@@ -50,11 +52,21 @@ fn main() {
         .manage(config::AppConfig::load())
         .manage(state::StateStore::load())
         .manage(repo::Repos::default())
+        .manage(accounts::Hosting::load())
         .setup(|app| {
             let handle = app.handle().clone();
-            app.manage(askpass::Askpass::new(move |p| {
-                tauri::Emitter::emit(&handle, "askpass", p).is_ok()
-            }));
+            let accounts = app.handle().clone();
+            app.manage(askpass::Askpass::new(
+                move |p| tauri::Emitter::emit(&handle, "askpass", p).is_ok(),
+                // HTTPS sign-in for hosts with an account: its login and token.
+                move |field, host| {
+                    let (login, token) = accounts.state::<accounts::Hosting>().credentials(host)?;
+                    Some(match field {
+                        askpass::Field::Username => login,
+                        askpass::Field::Password => token,
+                    })
+                },
+            ));
             Ok(())
         })
         // Diff windows belong to the main window: closing it quits the app.
@@ -66,6 +78,19 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::git_check,
+            commands::open_url,
+            accounts::accounts_list,
+            accounts::account_add_token,
+            accounts::account_sign_in_start,
+            accounts::account_sign_in_finish,
+            accounts::account_sign_in_cancel,
+            accounts::account_remove,
+            accounts::repo_hosted_remotes,
+            pulls::repo_pull_requests,
+            pulls::repo_pull_request,
+            pulls::repo_create_pull_request,
+            pulls::repo_pull_request_defaults,
+            ops::repo_checkout_pull_request,
             config::settings_get,
             config::settings_save,
             state::state_get,

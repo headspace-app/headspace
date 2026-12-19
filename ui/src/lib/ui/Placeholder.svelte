@@ -1,8 +1,8 @@
 <script lang="ts">
-  // An empty state for views that arrive in a later build.
-  import type { Component } from 'svelte';
+  // An empty state: an icon, a title, why, and optionally what to do (children).
+  import type { Component, Snippet } from 'svelte';
 
-  let { icon, title, text }: { icon: Component; title: string; text: string } = $props();
+  let { icon, title, text, children }: { icon: Component; title: string; text: string; children?: Snippet } = $props();
   const Icon = $derived(icon);
 </script>
 
@@ -10,9 +10,13 @@
   <div class="icon"><Icon size={28} strokeWidth={1.5} /></div>
   <h2>{title}</h2>
   <p>{text}</p>
+  {#if children}<div class="action">{@render children()}</div>{/if}
 </div>
 
 <style>
+  .action {
+    margin-top: 8px;
+  }
   .placeholder {
     height: 100%;
     display: flex;

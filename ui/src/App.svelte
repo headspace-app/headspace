@@ -16,6 +16,8 @@
   import * as actions from './lib/repo/actions';
   import FormDialog from './lib/ui/FormDialog.svelte';
   import RebaseDialog from './lib/rebase/RebaseDialog.svelte';
+  import SignInDialog from './lib/accounts/SignInDialog.svelte';
+  import { createPullRequest } from './lib/pulls/actions';
   import type { SelectCommit } from './lib/tools/windows';
   import CloneDialog from './lib/manager/CloneDialog.svelte';
   import ManagerSidebar from './lib/manager/ManagerSidebar.svelte';
@@ -62,6 +64,7 @@
     sync: () => withRepo(actions.sync),
     'new-branch': () => withRepo((r) => actions.newBranch(r)),
     stash: () => withRepo(() => (stashOpen = true)),
+    'new-pull-request': () => withRepo((r) => createPullRequest(r)),
     'open-terminal': () => withRepo(actions.openTerminal),
   };
 
@@ -195,6 +198,7 @@
 <StashDialog bind:open={stashOpen} {repo} />
 <FormDialog />
 <RebaseDialog />
+<SignInDialog />
 <CredentialDialog />
 
 <style>

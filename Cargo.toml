@@ -13,6 +13,8 @@ repository = "https://github.com/headspace-app/headspace"
 headspace-config = { path = "crates/config" }
 headspace-graph = { path = "crates/graph" }
 headspace-git = { path = "crates/git" }
+headspace-hosting = { path = "crates/hosting" }
+headspace-secrets = { path = "crates/secrets" }
 
 thiserror = "2"
 tracing = "0.1"
@@ -27,6 +29,13 @@ tempfile = "3"
 git2 = { version = "0.21", default-features = false }
 notify-debouncer-mini = "0.8"
 tauri-plugin-dialog = "2.9"
+# GitHub API: rustls with `ring` (smaller than aws-lc-rs), the platform's root certificates.
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Account tokens: macOS Keychain, Windows Credential Manager, Linux Secret Service (pure-Rust
+# D-Bus, so no system library is needed to build).
+keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
+tokio = { version = "1", features = ["rt", "macros", "time"] }
 
 [profile.release]
 lto = true

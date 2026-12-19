@@ -400,3 +400,66 @@ fn tags_and_remotes() {
     assert!(g.add_remote(d, "-x", url).is_err());
     let _ = &r.a;
 }
+
+fn branch(d: &Path) -> String {
+    git(d, &["branch", "--show-current"]).trim().to_owned()
+}
+
+#[test]
+fn checks_out_pull_requests() {
+    let r = remote();
+    let g = Git::new(None);
+    // A branch on the server (same-repository pull request).
+    git(&r.a, &["switch", "-q", "-c", "feature"]);
+    commit(&r.a, "f.txt", "f\n", "feature work");
+    git(&r.a, &["push", "-q", "origin", "feature"]);
+    // A fork's pull request: only refs/pull/7/head on the server.
+    git(&r.a, &["switch", "-q", "-c", "fork-work", "main"]);
+    commit(&r.a, "k.txt", "k\n", "fork work");
+    git(
+        &r.a,
+        &["push", "-q", "origin", "fork-work:refs/pull/7/head"],
+    );
+    git(&r.a, &["switch", "-q", "main"]);
+
+    let (done, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 3, Some("feature"), "feature", p));
+    assert!(done.unwrap());
+    assert_eq!(branch(&r.b), "feature");
+    assert_eq!(
+        git(&r.b, &["rev-parse", "--abbrev-ref", "feature@{upstream}"]).trim(),
+        "origin/feature"
+    );
+
+    let (done, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 7, None, "pr-7", p));
+    assert!(done.unwrap());
+    assert_eq!(branch(&r.b), "pr-7");
+    assert!(r.b.join("k.txt").exists());
+
+    // New commits on the pull request fast-forward the existing branch.
+    git(&r.a, &["switch", "-q", "fork-work"]);
+    commit(&r.a, "k.txt", "k2\n", "more fork work");
+    git(
+        &r.a,
+        &["push", "-q", "origin", "fork-work:refs/pull/7/head"],
+    );
+    git(&r.b, &["switch", "-q", "main"]);
+    let (done, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 7, None, "pr-7", p));
+    assert!(done.unwrap());
+    assert_eq!(std::fs::read_to_string(r.b.join("k.txt")).unwrap(), "k2\n");
+
+    // A local commit of its own while the pull request moved on: switched to, not moved.
+    commit(&r.b, "mine.txt", "m\n", "mine");
+    git(&r.b, &["switch", "-q", "main"]);
+    commit(&r.a, "k.txt", "k3\n", "even more fork work");
+    git(
+        &r.a,
+        &["push", "-q", "origin", "fork-work:refs/pull/7/head"],
+    );
+    let (done, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 7, None, "pr-7", p));
+    assert!(!done.unwrap());
+    assert_eq!(branch(&r.b), "pr-7");
+    assert!(r.b.join("mine.txt").exists());
+
+    let (bad, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 9, None, "-x", p));
+    assert!(bad.is_err());
+}

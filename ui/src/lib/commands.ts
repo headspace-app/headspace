@@ -49,6 +49,8 @@ export const MENUS: CommandGroup[] = [
       { id: 'new-branch', label: 'New Branch…', accelerator: 'CmdOrCtrl+Shift+B' },
       { id: 'stash', label: 'Stash Changes…', accelerator: 'CmdOrCtrl+Shift+S' },
       null,
+      { id: 'new-pull-request', label: 'Create Pull Request…' },
+      null,
       { id: 'open-terminal', label: 'Open in Terminal', accelerator: 'CmdOrCtrl+Alt+T' },
     ],
   },

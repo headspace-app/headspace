@@ -14,9 +14,11 @@ interface Panes {
   changesList: number;
   /** Share of the Local Changes column given to unstaged files (0–1). */
   unstagedShare: number;
+  /** Width of the pull request list. */
+  pullList: number;
 }
 
-const defaults: Panes = { sidebar: 240, commitList: 400, commitInfo: 420, fileList: 300, changesList: 340, unstagedShare: 0.5 };
+const defaults: Panes = { sidebar: 240, commitList: 400, commitInfo: 420, fileList: 300, changesList: 340, unstagedShare: 0.5, pullList: 380 };
 
 function load(): Panes {
   try {

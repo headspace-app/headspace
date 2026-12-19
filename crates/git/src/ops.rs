@@ -169,6 +169,58 @@ impl Git {
             .map(drop)
     }
 
+    /// Check out pull request `number` from `remote` as the local branch `branch`. `head` is
+    /// the pull request's branch when it is in the same repository: the local branch then
+    /// tracks it. Otherwise (a fork) git fetches `refs/pull/<number>/head`. An existing local
+    /// branch is switched to and fast-forwarded; returns false when it has commits of its own
+    /// and was left as it was.
+    pub fn checkout_pull(
+        &self,
+        dir: &Path,
+        remote: &str,
+        number: u64,
+        head: Option<&str>,
+        branch: &str,
+        p: Progress,
+    ) -> Result<bool> {
+        let remote = arg(remote, "remote")?;
+        let branch = arg(branch, "branch name")?;
+        let refspec = match head {
+            Some(h) => {
+                let h = arg(h, "branch")?;
+                format!("+refs/heads/{h}:refs/remotes/{remote}/{h}")
+            }
+            None => format!("refs/pull/{number}/head"),
+        };
+        self.run_progress(
+            Some(dir),
+            &["fetch", "--progress", remote, &refspec],
+            p.line,
+            p.started,
+        )?;
+        let local = format!("refs/heads/{branch}");
+        if self
+            .run(dir, &["rev-parse", "-q", "--verify", &local], None)
+            .is_ok()
+        {
+            self.run(dir, &["switch", branch], None)?;
+            return Ok(self
+                .run(dir, &["merge", "--ff-only", "-q", "FETCH_HEAD"], None)
+                .is_ok());
+        }
+        let start = match head {
+            Some(h) => format!("{remote}/{h}"),
+            None => "FETCH_HEAD".into(),
+        };
+        let mut args = vec!["switch", "-c", branch];
+        if head.is_some() {
+            args.push("--track");
+        }
+        args.push(&start);
+        self.run(dir, &args, None)?;
+        Ok(true)
+    }
+
     // ---- Branches
 
     /// Create `name` at `start` (HEAD when `None`); from a remote branch it tracks it.

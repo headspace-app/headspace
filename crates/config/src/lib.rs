@@ -1,14 +1,17 @@
-//! Everything Headspace stores on disk (except secrets, which will live in the Keychain).
+//! Everything Headspace stores on disk (except tokens, which live in the system's password
+//! store).
 //!
 //! Files live in `~/Library/Application Support/Headspace/` (`%APPDATA%\Headspace` on
 //! Windows). Set `HEADSPACE_CONFIG_DIR` to use another directory (tests, dev profiles).
 
+mod accounts;
 mod atomic;
 mod settings;
 mod state;
 
 use std::path::PathBuf;
 
+pub use accounts::{Account, Accounts, Provider};
 pub use atomic::write_atomic;
 pub use settings::{
     AppearanceSettings, GitSettings, LoadedSettings, SETTINGS_SCHEMA_VERSION, Settings, Theme,
@@ -52,5 +55,9 @@ impl Paths {
 
     pub fn state(&self) -> PathBuf {
         self.dir.join("state.json")
+    }
+
+    pub fn accounts(&self) -> PathBuf {
+        self.dir.join("accounts.json")
     }
 }

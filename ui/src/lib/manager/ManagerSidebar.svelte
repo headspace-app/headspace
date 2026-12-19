@@ -1,13 +1,21 @@
 <script lang="ts">
-  // Repository Manager sidebar: Services and recent repositories.
-  import { ChevronDown, Clock, Cloud, X } from '@lucide/svelte';
+  // Repository Manager sidebar: Services (signed-in accounts) and recent repositories.
+  import { ChevronDown, CircleUserRound, Clock, Plus, X } from '@lucide/svelte';
+  import { accounts } from '../accounts/accounts.svelte';
   import { baseName } from '../format';
   import { workspace } from '../workspace.svelte';
+
+  $effect(() => {
+    if (!accounts.loaded) void accounts.refresh().catch(() => {});
+  });
 </script>
 
 <section>
   <h3><ChevronDown size={12} /> Services</h3>
-  <div class="row disabled" title="Accounts arrive in a later build"><Cloud size={14} strokeWidth={1.6} /> Accounts</div>
+  {#each accounts.list as a (a.id)}
+    <div class="row" title="{a.login} on {a.host}"><CircleUserRound size={14} strokeWidth={1.6} /> <span class="ellipsis">{a.login}</span><span class="host">{a.host}</span></div>
+  {/each}
+  <button class="row action" onclick={() => (accounts.signIn = { host: 'github.com' })}><Plus size={14} strokeWidth={1.6} /> {accounts.list.length ? 'Add Account…' : 'Sign In to GitHub…'}</button>
 </section>
 <section>
   <h3><ChevronDown size={12} /> Recent</h3>
@@ -45,8 +53,28 @@
     padding-left: 20px;
     border-radius: 6px;
   }
-  .row.disabled {
-    opacity: 0.55;
+  .ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .host {
+    margin-left: auto;
+    padding-right: 8px;
+    font-size: 11.5px;
+    color: var(--fg-faint);
+  }
+  .action {
+    width: 100%;
+    font: inherit;
+    color: var(--fg-muted);
+    text-align: left;
+    background: none;
+    border: none;
+  }
+  .action:hover {
+    color: var(--fg);
+    background: var(--bg-hover);
   }
   .recent {
     padding-left: 12px;

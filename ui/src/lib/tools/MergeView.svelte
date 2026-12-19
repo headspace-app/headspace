@@ -269,10 +269,10 @@
   .left {
     margin: 0 6px 0 auto;
     font-size: 12px;
-    color: var(--warning, #b45309);
+    color: var(--warning);
   }
   .left.done {
-    color: var(--success, #15803d);
+    color: var(--success);
   }
   .icon {
     display: flex;
@@ -348,10 +348,10 @@
   }
   .chunk {
     margin: 6px 0;
-    border-block: 1px solid var(--warning, #d97706);
+    border-block: 1px solid var(--warning);
   }
   .chunk.done {
-    border-color: var(--success, #16a34a);
+    border-color: var(--success);
   }
   .chunk-head {
     font: 12px/26px var(--font-ui);
@@ -480,7 +480,7 @@
     width: 100%;
     padding: 0 10px;
     font: italic 12px/22px var(--font-ui);
-    color: var(--warning, #b45309);
+    color: var(--warning);
     text-align: left;
     background: rgba(217, 119, 6, 0.1);
     border: none;

@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Preferences: appearance and the terminal app. More arrive with the features they
-  // configure (the full Preferences window is planned for phase 7).
+  // Preferences: appearance, accounts, the terminal app and git. More arrive with the
+  // features they configure (the full Preferences window is planned for phase 7).
+  import AccountsSection from '../accounts/AccountsSection.svelte';
   import { withShortcut } from '../accelerator';
   import { acceleratorOf } from '../commands';
   import { DEFAULT_TERMINAL, platform, TERMINALS } from '../platform';
@@ -71,6 +72,10 @@
       </label>
     {/each}
   </fieldset>
+  <div class="field">
+    <span class="legend">Accounts</span>
+    <AccountsSection />
+  </div>
   <label class="field">
     <span class="legend">Terminal app</span>
     <input
@@ -99,7 +104,7 @@
 
 <style>
   dialog {
-    width: 360px;
+    width: 400px;
     padding: 20px;
     color: var(--fg);
     background: var(--bg-elevated);

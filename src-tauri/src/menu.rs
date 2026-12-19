@@ -29,6 +29,7 @@ const REPOSITORY_ITEMS: &[(&str, &str, Option<&str>)] = &[
     ("sync", "Sync", None),
     ("new-branch", "New Branch…", Some("CmdOrCtrl+Shift+B")),
     ("stash", "Stash Changes…", Some("CmdOrCtrl+Shift+S")),
+    ("new-pull-request", "Create Pull Request…", None),
     ("open-terminal", "Open in Terminal", Some("CmdOrCtrl+Alt+T")),
 ];
 
@@ -82,8 +83,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let mut repository = SubmenuBuilder::new(app, "Repository");
     for (n, i) in REPOSITORY_ITEMS.iter().enumerate() {
-        // Network actions, then branch and stash, then the terminal.
-        if n == 4 || n == 6 {
+        // Network actions, then branch and stash, then pull requests, then the terminal.
+        if n == 4 || n == 6 || n == 7 {
             repository = repository.separator();
         }
         repository = repository.item(&item(i)?);

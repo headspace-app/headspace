@@ -41,7 +41,7 @@
     const args = [target, file.path, diffPrefs.context, diffPrefs.ignoreWhitespace, force, version] as const;
     let stale = false;
     error = null;
-    loadDiff(args[0], args[1], { context: args[2], ignoreWhitespace: args[3], force: args[4] })
+    loadDiff(args[0], file, { context: args[2], ignoreWhitespace: args[3], force: args[4] })
       .then((d) => {
         if (stale) return;
         diff = d;
@@ -87,6 +87,8 @@
   // ---- Hunk and line actions
 
   const staged = $derived(target.kind === 'working' && target.staged);
+  /** A pull request's patch from GitHub: its context and whitespace are as GitHub sent them. */
+  const fixed = $derived(target.kind === 'patch');
   /** Which actions apply to this file's hunks and lines. */
   const lineActions = $derived.by((): LineAction[] => {
     if (!onaction || target.kind !== 'working' || !diff || diff.binary) return [];
@@ -220,13 +222,15 @@
         {file.path}
       </span>
       <span class="tools">
+        {#if !fixed}
         <button title="Ignore whitespace" class:on={diffPrefs.ignoreWhitespace} onclick={() => set('ignoreWhitespace', !diffPrefs.ignoreWhitespace)}><Space size={14} /></button>
         <button title="Wrap lines" class:on={diffPrefs.wrap} onclick={() => set('wrap', !diffPrefs.wrap)}><TextWrap size={14} /></button>
         <button title="Fewer context lines" disabled={diffPrefs.context === 0} onclick={() => set('context', stepContext(diffPrefs.context, -1))}><ChevronsDownUp size={14} /></button>
         <button title="More context lines" disabled={diffPrefs.context === null} onclick={() => set('context', stepContext(diffPrefs.context, 1))}><ChevronsUpDown size={14} /></button>
         <button title="Entire file" class:on={diffPrefs.context === null} onclick={() => set('context', diffPrefs.context === null ? 3 : null)}><ScrollText size={14} /></button>
+        {/if}
         <button title="Side by side" class:on={diffPrefs.split} onclick={() => set('split', !diffPrefs.split)}><Columns2 size={14} /></button>
-        {#if !detached}
+        {#if !detached && !fixed}
           <button title="Open in New Window" onclick={openWindow}><Maximize2 size={14} /></button>
         {/if}
       </span>
@@ -243,12 +247,12 @@
       {:else if diff.image}
         <ImageDiff {target} {file} />
       {:else if diff.binary}
-        <p class="note">Binary file not shown.</p>
+        <p class="note">{fixed ? 'GitHub does not show the changes of this file (it is binary or too large).' : 'Binary file not shown.'}</p>
       {:else if diff.tooLarge}
         <p class="note">This diff is large. <button class="btn" onclick={() => (force = true)}>Show Diff</button></p>
       {:else if diff.hunks.length === 0}
         <p class="note">
-          {#if file.status === 'renamed' || file.status === 'copied'}The file was {file.status} without changes.{:else if diffPrefs.ignoreWhitespace}Only whitespace changed.{:else if file.status === 'untracked' || file.status === 'added'}The file is empty.{:else}No changes to show.{/if}
+          {#if file.status === 'renamed' || file.status === 'copied'}The file was {file.status} without changes.{:else if diffPrefs.ignoreWhitespace && !fixed}Only whitespace changed.{:else if file.status === 'untracked' || file.status === 'added'}The file is empty.{:else}No changes to show.{/if}
         </p>
       {:else if diffPrefs.split}
         <div class="rows split">

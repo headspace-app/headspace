@@ -100,6 +100,26 @@ pub fn reveal(os: Os, path: &Path, exists: bool) -> Vec<Launch> {
     }
 }
 
+/// Open a web page in the default browser. Only `https://` (and `http://`) URLs, so a link
+/// from a commit message or GitHub can't start a program or open a local file.
+pub fn browser(os: Os, url: &str) -> Option<Vec<Launch>> {
+    let lower = url.to_ascii_lowercase();
+    let web = lower.starts_with("https://") || lower.starts_with("http://");
+    if !web
+        || url
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '"')
+    {
+        return None;
+    }
+    Some(match os {
+        Os::Mac => vec![Launch::new("open", &[]).arg(url)],
+        // Not `cmd /c start`: cmd would treat `&` in the URL as a command separator.
+        Os::Windows => vec![Launch::new("rundll32.exe", &["url.dll,FileProtocolHandler"]).arg(url)],
+        Os::Linux => vec![Launch::new("xdg-open", &[]).arg(url)],
+    })
+}
+
 /// `file://` URI with everything but unreserved characters and `/` percent-encoded.
 fn file_uri(path: &Path) -> String {
     let mut out = String::from("file://");
@@ -276,6 +296,30 @@ mod tests {
 
     const NONE: fn(&str) -> bool = |_| false;
     const ALL: fn(&str) -> bool = |_| true;
+
+    #[test]
+    fn opens_only_web_links() {
+        let url = "https://github.com/o/r/pull/1?a=1&b=2";
+        assert_eq!(
+            browser(Os::Mac, url).unwrap()[0].args,
+            ["https://github.com/o/r/pull/1?a=1&b=2"]
+        );
+        let w = &browser(Os::Windows, url).unwrap()[0];
+        assert_eq!((w.program.as_str(), w.args.len()), ("rundll32.exe", 2));
+        assert_eq!(
+            browser(Os::Linux, "HTTP://x.example").unwrap()[0].program,
+            "xdg-open"
+        );
+        for bad in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "/Applications/Calculator.app",
+            "https://a b",
+            "https://x\"\"",
+        ] {
+            assert!(browser(Os::Mac, bad).is_none(), "{bad}");
+        }
+    }
 
     #[test]
     fn reveal_on_each_platform() {

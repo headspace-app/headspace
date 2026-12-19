@@ -6,6 +6,7 @@ import type { BranchRef, MergeMode, PullMode, RemoteBranch, RemoteRefs } from '.
 import { confirmAction, confirmDanger } from '../ui/confirm';
 import { form, type Field } from '../ui/form.svelte';
 import { popup, type MenuEntry } from '../ui/menu';
+import { createPullRequest, githubRemotes, openOnGitHub } from '../pulls/actions';
 import { cherryPick, interactiveRebase, reset, revert, type CommitRef } from './history';
 import { blockedByLocalChanges, refNameProblem, splitRemoteBranch } from './refs';
 import type { RepoTab } from './repo.svelte';
@@ -455,6 +456,7 @@ export function branchMenu(repo: RepoTab, b: BranchRef) {
     ...(b.isHead ? [{ label: 'Pull…', enabled: idle, action: () => void pullDialog(repo) }] : []),
     { label: `Push “${b.name}”…`, enabled: idle, action: () => void pushDialog(repo, b.name) },
     { label: 'Set Upstream…', enabled: idle, action: () => void setUpstream(repo, b) },
+    ...(githubRemotes(repo).length ? [{ label: 'Create Pull Request…', enabled: idle, action: () => void createPullRequest(repo, b.name) }] : []),
     'separator',
     { label: `New Branch from “${b.name}”…`, enabled: idle, action: () => void newBranch(repo, { rev: b.name, label: b.name }) },
     { label: `New Tag at “${b.name}”…`, enabled: idle, action: () => void newTag(repo, b.oid, b.name) },
@@ -497,6 +499,7 @@ export function tagMenu(repo: RepoTab, name: string, oid: string) {
 
 export function remoteMenu(repo: RepoTab, r: RemoteRefs) {
   const idle = !repo.busy;
+  const hosted = repo.hosted.find((h) => h.remote === r.name);
   void popup([
     { label: `Fetch “${r.name}”`, enabled: idle, action: () => void fetchRemote(repo, r.name) },
     'separator',
@@ -504,6 +507,7 @@ export function remoteMenu(repo: RepoTab, r: RemoteRefs) {
     { label: 'Remove Remote…', enabled: idle, action: () => void removeRemote(repo, r) },
     { label: 'Add Remote…', enabled: idle, action: () => void addRemote(repo) },
     'separator',
+    ...(hosted ? [{ label: `Open on ${hosted.repo.host}`, action: () => openOnGitHub(hosted.webUrl, repo) }] : []),
     { label: 'Copy URL', enabled: !!r.url, action: () => void writeText(r.url ?? '') },
   ]);
 }
@@ -532,6 +536,7 @@ export function commitMenu(repo: RepoTab, c: CommitRef) {
     { label: 'New Branch Here…', enabled: idle, action: () => void newBranch(repo, { rev: oid, label: `${short} ${summary}` }) },
     { label: 'New Tag Here…', enabled: idle, action: () => void newTag(repo, oid, `${short} ${summary}`) },
     'separator',
+    ...(repo.webUrl ? [{ label: 'Open on GitHub', action: () => openOnGitHub(`${repo.webUrl}/commit/${oid}`, repo) }] : []),
     { label: 'Copy SHA', action: () => void writeText(oid) },
     { label: 'Copy Subject', action: () => void writeText(summary) },
   ]);

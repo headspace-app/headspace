@@ -142,6 +142,43 @@ impl Repository {
         Ok(out)
     }
 
+    /// Each remote's name and fetch URL.
+    pub fn remote_urls(&self) -> Result<Vec<(String, String)>> {
+        Ok(self
+            .repo
+            .remotes()?
+            .iter()
+            .filter_map(|n| n.ok().flatten())
+            .filter_map(|name| {
+                let url = self.repo.find_remote(name).ok()?.url().ok()?.to_owned();
+                Some((name.to_owned(), url))
+            })
+            .collect())
+    }
+
+    /// The branch a remote's HEAD points to (its default branch), as last fetched.
+    pub fn remote_default_branch(&self, remote: &str) -> Option<String> {
+        let r = self
+            .repo
+            .find_reference(&format!("refs/remotes/{remote}/HEAD"))
+            .ok()?;
+        let target = r.symbolic_target().ok()??;
+        target
+            .strip_prefix(&format!("refs/remotes/{remote}/"))
+            .map(str::to_owned)
+    }
+
+    /// Local branch names.
+    pub fn local_branch_names(&self) -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        for b in self.repo.branches(Some(git2::BranchType::Local))? {
+            if let Some(n) = b?.0.name()? {
+                out.push(n.to_owned());
+            }
+        }
+        Ok(out)
+    }
+
     fn remote_refs(&self) -> Result<Vec<RemoteRefs>> {
         let mut remotes: Vec<RemoteRefs> = self
             .repo

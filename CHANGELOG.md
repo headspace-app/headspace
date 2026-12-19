@@ -8,6 +8,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ### Added
 
+- GitHub accounts (Settings → Accounts, and the start screen): sign in with the browser (a code to enter on github.com) or with a personal access token, also for GitHub Enterprise. Tokens are kept in the macOS Keychain, Windows Credential Manager or the Linux Secret Service, never in Headspace's files. Fetch, pull, push and clone over HTTPS use the signed-in account instead of asking for a password.
+- Pull Requests view: open, closed or all pull requests of the repository's GitHub remote, filterable; each with its description, checks, reviews, commits and file changes. Check one out (as its own branch, or `pr-<number>` from a fork), or open it on GitHub.
+- Create Pull Request (Repository menu, a branch's context menu, or the Pull Requests view): pushes the branch first if needed, works across forks, and can create drafts.
+- `#123` and web links in commit messages open in the browser; Open on GitHub for remotes and commits.
 - Cherry-pick, revert (also merges, optionally without committing) and reset (soft, mixed or hard) from the commit list's context menu.
 - Interactive rebase: reorder commits by dragging, and pick, reword, edit, squash, fixup or drop each; stops for editing or conflicts continue from the banner.
 - Commit search in the toolbar's search field (⌘F / Ctrl+F): filters the commit list by subject, author or SHA as you type (and the sidebar's branches, tags and stashes, as before); Enter goes to the next match.
