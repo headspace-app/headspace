@@ -8,6 +8,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ### Added
 
+- Cherry-pick, revert (also merges, optionally without committing) and reset (soft, mixed or hard) from the commit list's context menu.
+- Interactive rebase: reorder commits by dragging, and pick, reword, edit, squash, fixup or drop each; stops for editing or conflicts continue from the banner.
+- Commit search in the toolbar's search field (⌘F / Ctrl+F): filters the commit list by subject, author or SHA as you type (and the sidebar's branches, tags and stashes, as before); Enter goes to the next match.
+- Blame and File History windows (from the file context menus): who last changed each line, and every commit that changed a file, following renames, with its diff.
+- A conflict resolver window: ours and theirs side by side with a checkbox on every conflicting line; the checked lines make the result shown below (ours first, or theirs first per conflict; "Keep neither" drops both). The result can be edited by hand, then saved and marked resolved.
+- Contributors view: everyone who committed (as `.mailmap` names them), with commit counts, share and weekly activity over the last year; click one to see their commits. Authors in the commit list also follow `.mailmap`.
 - Windows and Linux: a frameless window with repository tabs in the title bar, a menu button with the app's menus, window buttons, and the same keyboard shortcuts with Ctrl; installers for Windows (NSIS, MSI) and Linux (deb, rpm, AppImage).
 - Credential prompts on Windows; Show in File Explorer / file manager; Open in Terminal with Windows Terminal, PowerShell, Command Prompt, Git Bash or the Linux terminals (set in Settings, or found automatically).
 - A warning when git can't be run, and a Git executable setting.

@@ -307,6 +307,8 @@ export interface Operation {
   theirs: string;
   message: string | null;
   step: [number, number] | null;
+  /** An interactive rebase stopped at an `edit` step. */
+  editing: boolean;
 }
 
 export type SideChange = 'added' | 'modified' | 'deleted';
@@ -384,3 +386,85 @@ export const repoRemoveRemote = (id: RepoId, name: string) => invoke<void>('repo
 export const repoOpenTerminal = (id: RepoId) => invoke<void>('repo_open_terminal', { id });
 
 export const askpassAnswer = (request: number, answer: string | null) => invoke<void>('askpass_answer', { request, answer });
+
+// ---- History tools (crates/git/src/{rewrite,inspect,history}.rs, src-tauri/src/history.rs)
+
+export type ResetMode = 'soft' | 'mixed' | 'hard';
+export type RebaseAction = 'pick' | 'reword' | 'edit' | 'squash' | 'fixup' | 'drop';
+
+export interface RebaseStep {
+  oid: string;
+  action: RebaseAction;
+  message: string | null;
+}
+
+export interface PlanCommit {
+  oid: string;
+  summary: string;
+  message: string;
+  authorName: string;
+  authorEmail: string;
+  time: number;
+}
+
+export interface RebasePlan {
+  branch: string;
+  /** `null`: from the first commit. */
+  onto: string | null;
+  /** Oldest first. */
+  commits: PlanCommit[];
+}
+
+export interface BlameCommit {
+  /** All zeros for lines not committed yet. */
+  oid: string;
+  authorName: string;
+  authorEmail: string;
+  time: number;
+  summary: string;
+  path: string;
+}
+
+export interface Blame {
+  commits: BlameCommit[];
+  lines: { commit: number; originalLine: number; text: string }[];
+}
+
+export interface FileRevision {
+  oid: string;
+  authorName: string;
+  authorEmail: string;
+  time: number;
+  summary: string;
+  path: string;
+  oldPath: string | null;
+  status: FileStatus;
+}
+
+export interface Contributor {
+  name: string;
+  email: string;
+  commits: number;
+  first: number;
+  last: number;
+  /** Commits per week over the last 52 weeks, oldest first. */
+  weeks: number[];
+}
+
+export const repoCherryPick = (id: RepoId, oid: string, noCommit: boolean, mainline: boolean) =>
+  invoke<Outcome>('repo_cherry_pick', { id, oid, noCommit, mainline });
+export const repoRevert = (id: RepoId, oid: string, noCommit: boolean, mainline: boolean) =>
+  invoke<Outcome>('repo_revert', { id, oid, noCommit, mainline });
+export const repoReset = (id: RepoId, rev: string, mode: ResetMode) => invoke<void>('repo_reset', { id, rev, mode });
+export const repoRebasePlan = (id: RepoId, base: string | null) => invoke<RebasePlan>('repo_rebase_plan', { id, base });
+export const repoRebaseInteractive = (id: RepoId, onto: string | null, steps: RebaseStep[], autostash: boolean) =>
+  invoke<Outcome>('repo_rebase_interactive', { id, onto, steps, autostash });
+export const repoBlame = (id: RepoId, path: string, rev: string | null) => invoke<Blame>('repo_blame', { id, path, rev });
+export const repoFileHistory = (id: RepoId, path: string, rev: string | null) =>
+  invoke<FileRevision[]>('repo_file_history', { id, path, rev });
+/** Rows of the commit list whose subject, author or SHA matches. */
+export const repoSearch = (id: RepoId, query: string) => invoke<number[]>('repo_search', { id, query });
+export const repoContributors = (id: RepoId) => invoke<Contributor[]>('repo_contributors', { id });
+export const repoReadFile = (id: RepoId, path: string) => invoke<string>('repo_read_file', { id, path });
+export const repoResolveFile = (id: RepoId, path: string, content: string) =>
+  invoke<void>('repo_resolve_file', { id, path, content });

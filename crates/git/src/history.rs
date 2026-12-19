@@ -73,6 +73,73 @@ impl History {
     }
 }
 
+/// One author's commits.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Contributor {
+    pub name: String,
+    pub email: String,
+    pub commits: usize,
+    pub first: i64,
+    pub last: i64,
+    /// Commits per week over the last [`WEEKS`] weeks, oldest first.
+    pub weeks: Vec<u32>,
+}
+
+pub const WEEKS: usize = 52;
+const WEEK: i64 = 7 * 24 * 3600;
+
+impl History {
+    /// Rows whose subject, author name or email contains `query` (case-insensitive), or
+    /// whose SHA starts with it (4+ characters), in list order.
+    pub fn search(&self, query: &str) -> Vec<usize> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        self.commits
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                (q.len() >= 4 && c.oid.starts_with(&q))
+                    || c.summary.to_lowercase().contains(&q)
+                    || c.author_name.to_lowercase().contains(&q)
+                    || c.author_email.to_lowercase().contains(&q)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Authors by number of commits (most first), grouped by email; `now` ends the weekly
+    /// activity.
+    pub fn contributors(&self, now: i64) -> Vec<Contributor> {
+        let mut by_email: HashMap<String, Contributor> = HashMap::new();
+        // Commits are newest first, so the first name seen is the latest one used.
+        for c in &self.commits {
+            let e = by_email
+                .entry(c.author_email.to_lowercase())
+                .or_insert_with(|| Contributor {
+                    name: c.author_name.clone(),
+                    email: c.author_email.clone(),
+                    commits: 0,
+                    first: c.time,
+                    last: c.time,
+                    weeks: vec![0; WEEKS],
+                });
+            e.commits += 1;
+            e.first = e.first.min(c.time);
+            e.last = e.last.max(c.time);
+            let ago = (now - c.time).max(0) / WEEK;
+            if (ago as usize) < WEEKS {
+                e.weeks[WEEKS - 1 - ago as usize] += 1;
+            }
+        }
+        let mut out: Vec<Contributor> = by_email.into_values().collect();
+        out.sort_by(|a, b| b.commits.cmp(&a.commits).then_with(|| a.name.cmp(&b.name)));
+        out
+    }
+}
+
 /// A commit as read during the walk, before ordering.
 struct Raw {
     oid: git2::Oid,
@@ -152,6 +219,8 @@ impl Repository {
             stack.push(c.id());
         }
 
+        // Authors as .mailmap names them (as `git log` shows them).
+        let mailmap = self.repo.mailmap().ok();
         let mut seen: HashMap<git2::Oid, ()> = HashMap::new();
         let mut out = Vec::new();
         while let Some(oid) = stack.pop() {
@@ -167,6 +236,10 @@ impl Repository {
             let parents: Vec<git2::Oid> = c.parent_ids().collect();
             stack.extend(parents.iter().filter(|p| !seen.contains_key(p)));
             let author = c.author();
+            let author = mailmap
+                .as_ref()
+                .and_then(|m| m.resolve_signature(&author).ok())
+                .unwrap_or_else(|| author.to_owned());
             out.push(Raw {
                 oid,
                 commit_time: c.time().seconds(),

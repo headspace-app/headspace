@@ -15,6 +15,8 @@
   import CredentialDialog from './lib/remote/CredentialDialog.svelte';
   import * as actions from './lib/repo/actions';
   import FormDialog from './lib/ui/FormDialog.svelte';
+  import RebaseDialog from './lib/rebase/RebaseDialog.svelte';
+  import type { SelectCommit } from './lib/tools/windows';
   import CloneDialog from './lib/manager/CloneDialog.svelte';
   import ManagerSidebar from './lib/manager/ManagerSidebar.svelte';
   import Welcome from './lib/manager/Welcome.svelte';
@@ -47,6 +49,11 @@
     'open-repository': () => void chooseAndOpen(),
     'clone-repository': () => (cloneOpen = true),
     'toggle-sidebar': () => (sidebarVisible = !sidebarVisible),
+    find: () => {
+      if (!repo) return;
+      repo.view = 'commits';
+      repo.searchFocus++;
+    },
     settings: () => (settingsOpen = true),
     // Repository menu: only with an open repository and nothing else running.
     fetch: () => withRepo(actions.fetchDialog),
@@ -90,6 +97,17 @@
     }
   }
 
+  async function showCommit({ repoId, oid }: SelectCommit) {
+    const tab = tabs.list.find((t) => t.kind === 'repo' && t.repo.id === repoId);
+    if (!tab || tab.kind !== 'repo') return;
+    tabs.activate(tab.id);
+    void getCurrentWindow().setFocus();
+    const r = tab.repo;
+    // A commit hidden by the search filter: show all commits.
+    if (r.filter) r.clearFilter();
+    await r.selectOid(oid);
+  }
+
   async function checkGit() {
     try {
       await ipc.gitCheck();
@@ -117,10 +135,13 @@
 
     const unlistenMenu = listen<string>('menu', (e) => runCommand(handlers, e.payload));
     const unlistenRepo = listen<RepoChanged>('repo-changed', (e) => workspace.onRepoChanged(e.payload));
+    // Blame and history windows ask to show a commit here.
+    const unlistenSelect = listen<SelectCommit>('select-commit', (e) => void showCommit(e.payload));
     return () => {
       query.removeEventListener('change', onSystem);
       void unlistenMenu.then((f) => f());
       void unlistenRepo.then((f) => f());
+      void unlistenSelect.then((f) => f());
     };
   });
 </script>
@@ -173,6 +194,7 @@
 <CloneDialog bind:open={cloneOpen} />
 <StashDialog bind:open={stashOpen} {repo} />
 <FormDialog />
+<RebaseDialog />
 <CredentialDialog />
 
 <style>

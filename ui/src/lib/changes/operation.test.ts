@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Operation } from '../ipc';
 import { describeOperation, hasConflictMarkers, markConflicts, sideLabels } from './operation';
 
-const merge: Operation = { state: 'merge', ours: 'main', theirs: 'feature', message: null, step: null };
-const rebase: Operation = { state: 'rebase', ours: 'main', theirs: 'feature', message: null, step: [2, 5] };
+const merge: Operation = { state: 'merge', ours: 'main', theirs: 'feature', message: null, step: null, editing: false };
+const rebase: Operation = { state: 'rebase', ours: 'main', theirs: 'feature', message: null, step: [2, 5], editing: false };
 
 describe('operation', () => {
   it('describes merges and rebases', () => {
@@ -14,6 +14,10 @@ describe('operation', () => {
     });
     expect(describeOperation(merge, 0).detail).toMatch(/Commit to finish/);
     expect(describeOperation(rebase, 1).title).toBe('Rebasing “feature” onto “main” (commit 2 of 5)');
+    expect(describeOperation({ ...rebase, editing: true }, 0)).toMatchObject({
+      title: 'Rebasing “feature”: stopped to edit (commit 2 of 5)',
+      detail: expect.stringMatching(/stage them and Continue/),
+    });
   });
   it('labels sides the way the operation means them', () => {
     expect(sideLabels(merge)).toEqual({ ours: 'Current: main', theirs: 'Incoming: feature' });

@@ -9,6 +9,8 @@
   import type { CommitDetails, FileChange, Signature } from '../ipc';
   import type { RepoTab } from '../repo/repo.svelte';
   import Avatar from '../ui/Avatar.svelte';
+  import { fileEntries } from '../repo/history';
+  import { popup } from '../ui/menu';
   import RefPill from '../ui/RefPill.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
 
@@ -19,6 +21,13 @@
     onselect: (path: string) => void;
   }
   let { repo, details, selected, onselect }: Props = $props();
+
+  function fileMenu(f: FileChange) {
+    onselect(f.path);
+    // A deleted file has no content at this commit to blame.
+    const entries = f.status === 'deleted' ? fileEntries(repo, f.path, null).slice(1) : fileEntries(repo, f.path, details.oid);
+    void popup([...entries, 'separator', { label: 'Copy Path', action: () => void writeText(f.path) }]);
+  }
 
   let mode = $state<'tree' | 'list'>('list');
 
@@ -84,6 +93,7 @@
         pathOf={(f: FileChange) => f.path}
         {selected}
         onselect={(f: FileChange) => onselect(f.path)}
+        oncontext={(f: FileChange) => fileMenu(f)}
         {mode}
       >
         {#snippet badge(f: FileChange)}<StatusBadge status={f.status} />{/snippet}

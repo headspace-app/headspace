@@ -50,7 +50,7 @@ impl Repos {
 }
 
 impl Session {
-    fn history(&self) -> CmdResult<Arc<History>> {
+    pub(crate) fn history(&self) -> CmdResult<Arc<History>> {
         if let Some(h) = self.history.read().clone() {
             return Ok(h);
         }

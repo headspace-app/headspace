@@ -1,5 +1,6 @@
 <script lang="ts">
   import { REVEAL_LABEL } from '../platform';
+  import { fileEntries, openResolver } from '../repo/history';
   // Local Changes: unstaged files over staged files and the commit box on the left, the
   // selected file's diff on the right. Double-click (or Enter) moves a file across; hunk and
   // line buttons in the diff stage, unstage or discard parts of it.
@@ -60,6 +61,8 @@
       ? [{ label: 'Unstage', action: () => void repo.unstage([f.path]) }]
       : f.status === 'conflicted'
         ? [
+            { label: 'Resolve…', action: () => openResolver(repo, f.path) },
+            'separator',
             { label: 'Take Ours', action: () => void repo.takeSide(f.path, true) },
             { label: 'Take Theirs', action: () => void repo.takeSide(f.path, false) },
             { label: 'Open in Merge Tool', action: () => void repo.mergeTool(f.path) },
@@ -72,6 +75,9 @@
     if (!isStaged && f.status === 'untracked') {
       entries.push('separator');
       for (const p of ignorePatterns(f.path)) entries.push({ label: `Ignore “${p}”`, action: () => void repo.ignore(p) });
+    }
+    if (f.status !== 'untracked' && f.status !== 'added' && f.status !== 'deleted') {
+      entries.push('separator', ...fileEntries(repo, f.path, null));
     }
     entries.push(
       'separator',

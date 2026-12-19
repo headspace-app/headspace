@@ -1,11 +1,12 @@
 <script lang="ts">
   // A conflicted file: what each side did to it, buttons to take one side, open the merge
   // tool or mark it resolved, and the file as it is now with its conflict regions marked.
-  // (A side-by-side resolver window comes with the history tools.)
+  // Resolve… opens the conflict resolver window (one choice per conflict).
   import { GitMerge, TriangleAlert } from '@lucide/svelte';
   import * as ipc from '../ipc';
   import type { ConflictSides, SideChange, StatusFile } from '../ipc';
   import type { RepoTab } from '../repo/repo.svelte';
+  import { openResolver } from '../repo/history';
   import { confirmAction } from '../ui/confirm';
   import { hasConflictMarkers, markConflicts, sideLabels } from './operation';
 
@@ -71,6 +72,9 @@
     {/each}
   </div>
   <div class="actions">
+    <button class="btn primary" disabled={repo.busy || text === null} onclick={() => openResolver(repo, file.path)} title="Choose a side for each conflict in a window">
+      Resolve…
+    </button>
     <button class="btn" disabled={repo.busy} onclick={() => repo.mergeTool(file.path)} title="Uses git's merge.tool setting">
       <GitMerge size={14} /> Open in Merge Tool
     </button>

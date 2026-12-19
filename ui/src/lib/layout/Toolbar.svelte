@@ -34,6 +34,28 @@
   }
   let { repo, onQuickLaunch, onSettings, onStash }: Props = $props();
 
+  let searchInput = $state<HTMLInputElement>();
+
+  // ⌘F / Ctrl+F (Find Commits) focuses the search.
+  $effect(() => {
+    if (repo?.searchFocus) {
+      searchInput?.focus();
+      searchInput?.select();
+    }
+  });
+
+  function searchKey(e: KeyboardEvent) {
+    if (!repo) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (repo.view !== 'commits') repo.view = 'commits';
+      void repo.gotoMatch(e.shiftKey);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      repo.clearFilter();
+    }
+  }
+
   const branch = $derived.by(() => {
     if (!repo) return null;
     const h = repo.info.head;
@@ -46,7 +68,7 @@
     const h = repo.info.head;
     return [h.ahead ? `${h.ahead}↑` : '', h.behind ? `${h.behind}↓` : ''].filter(Boolean).join(' ');
   });
-  const state = $derived(repo && repo.info.state !== 'clean' ? `${repo.info.state} in progress` : null);
+  const inProgress = $derived(repo && repo.info.state !== 'clean' ? `${repo.info.state} in progress` : null);
 
   /** Local branches; picking one switches to it (offering to stash local changes in the way). */
   function switcher() {
@@ -80,7 +102,7 @@
     class="switcher"
     onclick={switcher}
     disabled={!repo}
-    title={repo ? `Switch branch${state ? ` — ${state}` : ''}` : 'Open a repository to switch branches'}
+    title={repo ? `Switch branch${inProgress ? ` — ${inProgress}` : ''}` : 'Open a repository to switch branches'}
   >
     <Database size={14} strokeWidth={1.8} />
     {#if repo}
@@ -88,7 +110,7 @@
       <span class="sep">/</span>
       <span class="branch-name"><GitBranch size={12} strokeWidth={2} />{branch}</span>
       {#if counts}<span class="counts">{counts}</span>{/if}
-      {#if state}<span class="state">{state}</span>{/if}
+      {#if inProgress}<span class="state">{inProgress}</span>{/if}
     {:else}
       <span class="repo-name muted">No repository</span>
     {/if}
@@ -118,10 +140,20 @@
   <label class="search" class:disabled={!repo}>
     <Search size={14} strokeWidth={1.8} />
     {#if repo}
-      <input type="search" placeholder="Filter branches, tags, stashes…" bind:value={repo.filter} />
-      {#if repo.filter}<button class="clear" title="Clear" onclick={() => repo && (repo.filter = '')}><X size={12} /></button>{/if}
+      <input
+        bind:this={searchInput}
+        type="search"
+        placeholder="Search commits, branches, tags…"
+        title={withShortcut('Search commits by subject, author or SHA (Enter: next match)', acceleratorOf('find'))}
+        spellcheck="false"
+        bind:value={repo.filter}
+        oninput={() => repo?.searchCommits()}
+        onkeydown={searchKey}
+      />
+      {#if repo.matches}<span class="count" title="Matching commits">{repo.matches.length.toLocaleString()}</span>{/if}
+      {#if repo.filter}<button class="clear" title="Clear" onclick={() => repo?.clearFilter()}><X size={12} /></button>{/if}
     {:else}
-      <input type="search" placeholder="Filter branches, tags, stashes…" disabled />
+      <input type="search" placeholder="Search commits, branches, tags…" disabled />
     {/if}
   </label>
 
@@ -316,6 +348,16 @@
   }
   .search input::-webkit-search-cancel-button {
     display: none;
+  }
+  .count {
+    flex: none;
+    padding: 0 5px;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--fg-muted);
+    background: var(--bg-active);
+    border-radius: 8px;
+    font-variant-numeric: tabular-nums;
   }
   .clear {
     display: flex;

@@ -18,14 +18,25 @@
   let scrollTop = $state(0);
   let viewHeight = $state(0);
 
+  /** Filtering by the toolbar search: the matching rows only (without the graph, which
+   *  needs them all). */
+  const filtered = $derived(repo.matches);
+  const total = $derived(filtered ? filtered.length : repo.count);
+  /** History row shown at display position `i`. */
+  const rowAt = (i: number) => (filtered ? filtered[i] : i);
+  /** Display position of history row `index` (-1 when filtered out). */
+  const positionOf = (index: number) => (filtered ? filtered.indexOf(index) : index);
+
   const first = $derived(Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN));
-  const last = $derived(Math.min(repo.count, Math.ceil((scrollTop + viewHeight) / ROW) + OVERSCAN));
+  const last = $derived(Math.min(total, Math.ceil((scrollTop + viewHeight) / ROW) + OVERSCAN));
   const visible = $derived(Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i));
-  const graphWidth = $derived(Math.min(repo.maxWidth, 24) * LANE + 8);
+  const graphWidth = $derived(filtered ? 8 : Math.min(repo.maxWidth, 24) * LANE + 8);
 
   function reveal(index: number, center: boolean) {
     if (!el) return;
-    const top = index * ROW;
+    const position = positionOf(index);
+    if (position < 0) return;
+    const top = position * ROW;
     if (center && (top < el.scrollTop || top + ROW > el.scrollTop + el.clientHeight)) {
       el.scrollTop = top - el.clientHeight / 2 + ROW / 2;
     } else if (top < el.scrollTop) {
@@ -41,7 +52,7 @@
   });
 
   function keydown(e: KeyboardEvent) {
-    const i = repo.selectedIndex ?? -1;
+    const i = repo.selectedIndex === null ? -1 : positionOf(repo.selectedIndex);
     const page = Math.max(1, Math.floor(el.clientHeight / ROW) - 1);
     const target =
       e.key === 'ArrowDown' ? i + 1
@@ -49,13 +60,13 @@
       : e.key === 'PageDown' ? i + page
       : e.key === 'PageUp' ? i - page
       : e.key === 'Home' ? 0
-      : e.key === 'End' ? repo.count - 1
+      : e.key === 'End' ? total - 1
       : null;
-    if (target === null) return;
+    if (target === null || total === 0) return;
     e.preventDefault();
-    const clamped = Math.max(0, Math.min(repo.count - 1, target));
-    void repo.select(clamped);
-    reveal(clamped, false);
+    const index = rowAt(Math.max(0, Math.min(total - 1, target)));
+    void repo.select(index);
+    reveal(index, false);
   }
 </script>
 
@@ -71,9 +82,12 @@
 >
   {#if repo.historyLoaded && repo.count === 0}
     <div class="empty">No commits yet</div>
+  {:else if filtered && filtered.length === 0}
+    <div class="empty">No matching commits</div>
   {/if}
-  <div class="spacer" style:height="{repo.count * ROW}px">
-    {#each visible as i (i)}
+  <div class="spacer" style:height="{total * ROW}px">
+    {#each visible as p (rowAt(p))}
+      {@const i = rowAt(p)}
       {@const row = repo.row(i)}
       <div
         class="row"
@@ -81,21 +95,23 @@
         role="option"
         tabindex="-1"
         aria-selected={repo.selectedIndex === i}
-        style:top="{i * ROW}px"
+        style:top="{p * ROW}px"
         onmousedown={() => void repo.select(i)}
         oncontextmenu={(e) => {
           e.preventDefault();
-          if (row) commitMenu(repo, row.oid, row.summary);
+          if (row) commitMenu(repo, row);
         }}
       >
         {#if row}
           <div class="graph" style:width="{graphWidth}px">
-            <GraphCell
-              graph={row.graph}
-              height={ROW}
-              merge={row.parents.length > 1}
-              current={row.oid === repo.info.head.oid}
-            />
+            {#if !filtered}
+              <GraphCell
+                graph={row.graph}
+                height={ROW}
+                merge={row.parents.length > 1}
+                current={row.oid === repo.info.head.oid}
+              />
+            {/if}
           </div>
           <div class="main">
             {#each row.refs as label (label.kind + label.name)}<RefPill {label} solid />{/each}

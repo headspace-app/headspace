@@ -6,6 +6,7 @@ import type { BranchRef, MergeMode, PullMode, RemoteBranch, RemoteRefs } from '.
 import { confirmAction, confirmDanger } from '../ui/confirm';
 import { form, type Field } from '../ui/form.svelte';
 import { popup, type MenuEntry } from '../ui/menu';
+import { cherryPick, interactiveRebase, reset, revert, type CommitRef } from './history';
 import { blockedByLocalChanges, refNameProblem, splitRemoteBranch } from './refs';
 import type { RepoTab } from './repo.svelte';
 
@@ -507,12 +508,26 @@ export function remoteMenu(repo: RepoTab, r: RemoteRefs) {
   ]);
 }
 
-export function commitMenu(repo: RepoTab, oid: string, summary: string) {
+export function commitMenu(repo: RepoTab, c: CommitRef) {
+  const { oid, summary } = c;
   const idle = !repo.busy;
+  const free = idle && !repo.operation;
   const short = oid.slice(0, 7);
+  const isHead = oid === repo.info.head.oid;
+  const onBranch = !repo.info.head.detached && !repo.info.head.unborn;
+  const target = repo.info.head.detached ? 'HEAD' : `“${repo.info.head.branch}”`;
   void popup([
     { label: `Check Out ${short}…`, enabled: idle, action: () => void checkoutDetached(repo, oid, `commit ${short}`) },
-    ...integrate(repo, oid, short, oid === repo.info.head.oid),
+    ...integrate(repo, oid, short, isHead),
+    'separator',
+    { label: `Cherry-pick ${short}…`, enabled: free && !isHead && !repo.info.head.unborn, action: () => void cherryPick(repo, c) },
+    { label: `Revert ${short}…`, enabled: free && !repo.info.head.unborn, action: () => void revert(repo, c) },
+    { label: `Reset ${target} to Here…`, enabled: free && !isHead && !repo.info.head.unborn, action: () => void reset(repo, c) },
+    {
+      label: `Interactive Rebase from ${short}…`,
+      enabled: free && onBranch && c.parents.length <= 1,
+      action: () => void interactiveRebase(repo, c),
+    },
     'separator',
     { label: 'New Branch Here…', enabled: idle, action: () => void newBranch(repo, { rev: oid, label: `${short} ${summary}` }) },
     { label: 'New Tag Here…', enabled: idle, action: () => void newTag(repo, oid, `${short} ${summary}`) },

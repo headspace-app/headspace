@@ -4,13 +4,15 @@
   "description": "Main window and diff windows. App commands are registered in main.rs; listed here are the core/plugin APIs the UI uses.",
   "windows": [
     "main",
-    "diff-*"
+    "diff-*",
+    "tool-*"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-set-theme",
     "core:window:allow-close",
+    "core:window:allow-set-focus",
     "core:window:allow-is-maximized",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-toggle-maximize",

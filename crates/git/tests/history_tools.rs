@@ -1,0 +1,333 @@
+//! Cherry-pick, revert, reset, interactive rebase, blame, file history, search and
+//! contributors against real repositories.
+
+use std::path::Path;
+use std::process::Command;
+
+use headspace_git::cli::{Git, Outcome};
+use headspace_git::{FileStatus, RebaseAction, RebaseStep, Repository, ResetMode};
+
+/// Runs git with line endings left alone (Git for Windows turns `core.autocrlf` on).
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(["-c", "core.autocrlf=false", "-c", "init.defaultBranch=main"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if args.first() == Some(&"init") {
+        git(dir, &["config", "core.autocrlf", "false"]);
+    }
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn write(dir: &Path, path: &str, text: &str) {
+    let p = dir.join(path);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(p, text).unwrap();
+}
+
+fn read(dir: &Path, path: &str) -> String {
+    std::fs::read_to_string(dir.join(path)).unwrap()
+}
+
+fn commit(d: &Path, file: &str, text: &str, message: &str) -> String {
+    write(d, file, text);
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", message]);
+    git(d, &["rev-parse", "HEAD"]).trim().to_owned()
+}
+
+fn subjects(d: &Path) -> Vec<String> {
+    git(d, &["log", "--format=%s"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn repo() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    git(d, &["init", "-q"]);
+    git(d, &["config", "user.name", "Test"]);
+    git(d, &["config", "user.email", "test@example.com"]);
+    git(d, &["config", "commit.gpgsign", "false"]);
+    commit(d, "a.txt", "one\n", "initial");
+    dir
+}
+
+#[test]
+fn cherry_pick_revert_and_reset() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    git(d, &["switch", "-qc", "topic"]);
+    let picked = commit(d, "b.txt", "b\n", "add b");
+    git(d, &["switch", "-q", "main"]);
+
+    assert_eq!(
+        g.cherry_pick(d, &picked, false, false).unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(read(d, "b.txt"), "b\n");
+    assert_eq!(subjects(d)[0], "add b");
+
+    let head = git(d, &["rev-parse", "HEAD"]).trim().to_owned();
+    assert_eq!(g.revert(d, &head, false, false).unwrap(), Outcome::Done);
+    assert!(!d.join("b.txt").exists());
+    assert!(subjects(d)[0].starts_with("Revert \"add b\""));
+
+    // Soft keeps the undone commit's changes (the revert's deletion) staged; hard drops them.
+    g.reset(d, "HEAD~1", ResetMode::Soft).unwrap();
+    assert_eq!(
+        git(d, &["diff", "--cached", "--name-status"]).trim(),
+        "D\tb.txt"
+    );
+    g.reset(d, "HEAD", ResetMode::Hard).unwrap();
+    assert!(git(d, &["status", "--porcelain"]).trim().is_empty());
+    assert!(g.reset(d, "--hard", ResetMode::Mixed).is_err());
+}
+
+#[test]
+fn cherry_pick_conflict_stops() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    git(d, &["switch", "-qc", "topic"]);
+    let theirs = commit(d, "a.txt", "theirs\n", "topic edit");
+    git(d, &["switch", "-q", "main"]);
+    commit(d, "a.txt", "ours\n", "main edit");
+    assert_eq!(
+        g.cherry_pick(d, &theirs, false, false).unwrap(),
+        Outcome::Conflicts
+    );
+    let op = Repository::open(d).unwrap().operation().unwrap().unwrap();
+    assert_eq!(op.state, "cherry-pick");
+    g.abort_operation(d, "cherry-pick").unwrap();
+}
+
+fn step(oid: &str, action: RebaseAction, message: Option<&str>) -> RebaseStep {
+    RebaseStep {
+        oid: oid.into(),
+        action,
+        message: message.map(str::to_owned),
+    }
+}
+
+#[test]
+fn interactive_rebase_rewrites_the_branch() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    let base = git(d, &["rev-parse", "HEAD"]).trim().to_owned();
+    let c1 = commit(d, "1.txt", "1\n", "one");
+    let c2 = commit(d, "2.txt", "2\n", "two");
+    let c3 = commit(d, "3.txt", "3\n", "three");
+    let c4 = commit(d, "4.txt", "4\n", "four");
+
+    let plan = Repository::open(d)
+        .unwrap()
+        .rebase_plan(Some(&base))
+        .unwrap();
+    assert_eq!(plan.branch, "main");
+    let oids: Vec<&str> = plan.commits.iter().map(|c| c.oid.as_str()).collect();
+    assert_eq!(oids, [c1.as_str(), &c2, &c3, &c4]);
+
+    // Reorder, reword, fix up and drop.
+    let work = d.join(".git").join("headspace-rebase");
+    let steps = [
+        step(
+            &c2,
+            RebaseAction::Reword,
+            Some("two, reworded\n\nwith a body"),
+        ),
+        step(&c1, RebaseAction::Pick, None),
+        step(&c3, RebaseAction::Fixup, None),
+        step(&c4, RebaseAction::Drop, None),
+    ];
+    assert_eq!(
+        g.rebase_interactive(d, &work, Some(&base), &steps, false)
+            .unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(subjects(d), ["one", "two, reworded", "initial"]);
+    assert_eq!(
+        git(d, &["log", "-1", "--format=%b", "HEAD~1"]).trim(),
+        "with a body"
+    );
+    assert!(d.join("3.txt").exists() && !d.join("4.txt").exists());
+    assert!(!work.exists());
+
+    // From the first commit, squashing.
+    let plan = Repository::open(d).unwrap().rebase_plan(None).unwrap();
+    let all: Vec<RebaseStep> = plan
+        .commits
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let a = if i == 0 {
+                RebaseAction::Pick
+            } else {
+                RebaseAction::Squash
+            };
+            step(&c.oid, a, None)
+        })
+        .collect();
+    g.rebase_interactive(d, &work, None, &all, false).unwrap();
+    assert_eq!(git(d, &["rev-list", "--count", "HEAD"]).trim(), "1");
+    let message = git(d, &["log", "-1", "--format=%B"]);
+    assert!(
+        message.contains("initial") && message.contains("one"),
+        "{message}"
+    );
+    assert!(!message.contains('#'), "{message}");
+}
+
+#[test]
+fn interactive_rebase_stops_to_edit() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    let base = git(d, &["rev-parse", "HEAD"]).trim().to_owned();
+    let c1 = commit(d, "1.txt", "1\n", "one");
+    let c2 = commit(d, "2.txt", "2\n", "two");
+    let work = d.join(".git").join("headspace-rebase");
+    let steps = [
+        step(&c1, RebaseAction::Edit, None),
+        step(&c2, RebaseAction::Pick, None),
+    ];
+    // The `edit` stop is not an error; the repository is left mid-rebase.
+    assert_eq!(
+        g.rebase_interactive(d, &work, Some(&base), &steps, false)
+            .unwrap(),
+        Outcome::Done
+    );
+    let op = Repository::open(d).unwrap().operation().unwrap().unwrap();
+    assert_eq!(op.state, "rebase");
+    assert!(op.editing);
+
+    // Staged changes are amended into the commit on Continue.
+    write(d, "1.txt", "1 amended\n");
+    git(d, &["add", "1.txt"]);
+    assert_eq!(g.continue_operation(d, "rebase").unwrap(), Outcome::Done);
+    assert!(Repository::open(d).unwrap().operation().unwrap().is_none());
+    assert_eq!(subjects(d), ["two", "one", "initial"]);
+    assert_eq!(git(d, &["show", "HEAD~1:1.txt"]), "1 amended\n");
+}
+
+#[test]
+fn rebase_plan_refuses_merges_and_detached_head() {
+    let dir = repo();
+    let d = dir.path();
+    let base = git(d, &["rev-parse", "HEAD"]).trim().to_owned();
+    git(d, &["switch", "-qc", "topic"]);
+    commit(d, "t.txt", "t\n", "topic");
+    git(d, &["switch", "-q", "main"]);
+    commit(d, "m.txt", "m\n", "main");
+    git(d, &["merge", "-q", "--no-edit", "topic"]);
+    commit(d, "after.txt", "x\n", "after the merge");
+    let r = Repository::open(d).unwrap();
+    assert!(r.rebase_plan(Some(&base)).is_err());
+    assert_eq!(r.rebase_plan(Some("HEAD~1")).unwrap().commits.len(), 1);
+    git(d, &["switch", "-q", "--detach", "HEAD"]);
+    assert!(r.rebase_plan(Some(&base)).is_err());
+}
+
+#[test]
+fn blame_and_file_history_follow_renames() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    commit(d, "src/old.txt", "alpha\nbeta\n", "add file");
+    git(d, &["mv", "src/old.txt", "src/new.txt"]);
+    git(d, &["commit", "-qm", "rename"]);
+    commit(d, "src/new.txt", "alpha\nbeta\ngamma\n", "add gamma");
+    write(d, "src/new.txt", "alpha\nbeta\ngamma\ndelta\n");
+
+    let history = g.file_history(d, None, "src/new.txt").unwrap();
+    let summaries: Vec<&str> = history.iter().map(|r| r.summary.as_str()).collect();
+    assert_eq!(summaries, ["add gamma", "rename", "add file"]);
+    assert_eq!(history[1].status, FileStatus::Renamed);
+    assert_eq!(history[1].old_path.as_deref(), Some("src/old.txt"));
+    assert_eq!(history[2].path, "src/old.txt");
+
+    // Working copy: the uncommitted line belongs to the all-zero commit.
+    let blame = g.blame(d, None, "src/new.txt").unwrap();
+    let by_line: Vec<&str> = blame
+        .lines
+        .iter()
+        .map(|l| blame.commits[l.commit].summary.as_str())
+        .collect();
+    assert_eq!(by_line[..3], ["add file", "add file", "add gamma"]);
+    assert!(
+        blame.commits[blame.lines[3].commit]
+            .oid
+            .starts_with("0000000")
+    );
+    assert_eq!(blame.lines[3].text, "delta");
+
+    let at_head = g.blame(d, Some("HEAD"), "src/new.txt").unwrap();
+    assert_eq!(at_head.lines.len(), 3);
+}
+
+#[test]
+fn search_and_contributors() {
+    let dir = repo();
+    let d = dir.path();
+    commit(
+        d,
+        "src/lib.rs",
+        "fn needle() {}\n",
+        "Add the library\n\nMentions Zebra here.",
+    );
+    git(d, &["switch", "-qc", "side"]);
+    git(
+        d,
+        &[
+            "-c",
+            "user.name=Old Name",
+            "-c",
+            "user.email=ann@old.example",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "side work",
+        ],
+    );
+    git(d, &["switch", "-q", "main"]);
+    write(
+        d,
+        ".mailmap",
+        "Ann <ann@example.com> Old Name <ann@old.example>\n",
+    );
+
+    let all = Repository::open(d).unwrap().history().unwrap();
+    assert_eq!(all.len(), 3);
+
+    // Subject, author (as .mailmap names them), SHA prefix; case-insensitive.
+    assert_eq!(all.search("LIBRARY").len(), 1);
+    assert_eq!(all.search("ann").len(), 1);
+    assert_eq!(all.search("example.com").len(), 3);
+    let first = &all.commits[all.len() - 1].oid;
+    assert_eq!(all.search(&first[..7]), [all.len() - 1]);
+    assert!(all.search("zebra").is_empty(), "the body is not searched");
+    assert!(all.search("  ").is_empty());
+
+    let people = all.contributors(i64::MAX / 4);
+    assert_eq!(people.len(), 2);
+    assert_eq!((people[0].name.as_str(), people[0].commits), ("Test", 2));
+    assert_eq!(people[1].name, "Ann");
+    assert_eq!(people[0].weeks.len(), headspace_git::WEEKS);
+
+    let now = all.commits[0].time;
+    let recent = all.contributors(now);
+    assert_eq!(recent[0].weeks.iter().sum::<u32>(), 2);
+}

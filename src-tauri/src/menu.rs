@@ -18,6 +18,7 @@ const FILE_ITEMS: &[(&str, &str, Option<&str>)] = &[
 
 const VIEW_ITEMS: &[(&str, &str, Option<&str>)] = &[
     ("quick-launch", "Quick Launch…", Some("CmdOrCtrl+P")),
+    ("find", "Search Commits…", Some("CmdOrCtrl+F")),
     ("toggle-sidebar", "Toggle Sidebar", Some("CmdOrCtrl+Alt+S")),
 ];
 

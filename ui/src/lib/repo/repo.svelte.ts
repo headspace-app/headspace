@@ -14,6 +14,7 @@ import type {
   RepoInfo,
   WorkingStatus,
 } from '../ipc';
+import { nextMatch } from '../commits/search';
 
 export const PAGE_SIZE = 200;
 
@@ -31,8 +32,13 @@ export class RepoTab {
   maxWidth = $state(1);
   historyLoaded = $state(false);
   view = $state<RepoView>('commits');
-  /** The toolbar search: filters the sidebar's branches, tags and stashes. */
+  /** The toolbar search: filters the commit list (subject, author, SHA) and the sidebar's
+   *  branches, tags and stashes. */
   filter = $state('');
+  /** Commit list rows matching `filter`, in list order; null when not filtering. */
+  matches = $state<number[] | null>(null);
+  /** Incremented to focus the search field. */
+  searchFocus = $state(0);
   selectedIndex = $state<number | null>(null);
   selectedOid = $state<string | null>(null);
   details = $state<CommitDetails | null>(null);
@@ -179,6 +185,8 @@ export class RepoTab {
       this.count = h.count;
       this.maxWidth = Math.max(1, h.maxWidth);
       this.historyLoaded = true;
+      // Rows moved: search again.
+      if (this.matches) void this.searchCommits(0);
     } catch (e) {
       this.error = `Could not read history: ${e}`;
     }
@@ -198,6 +206,52 @@ export class RepoTab {
     }
     if (change.files) await this.loadStatus();
     await this.loadOperation();
+  }
+
+  // ---- Search
+
+  #searchTimer: ReturnType<typeof setTimeout> | undefined;
+  #searchGeneration = 0;
+
+  /** Filter the commit list by `filter` (after `delay` ms, so typing stays smooth). */
+  searchCommits(delay = 150) {
+    clearTimeout(this.#searchTimer);
+    const generation = ++this.#searchGeneration;
+    const query = this.filter.trim();
+    if (!query) {
+      this.matches = null;
+      return;
+    }
+    this.#searchTimer = setTimeout(async () => {
+      const matches = await ipc.repoSearch(this.id, query).catch(() => [] as number[]);
+      if (generation !== this.#searchGeneration) return;
+      this.matches = matches;
+      // Keep the selection when it still matches; otherwise show the first match.
+      if (matches.length && (this.selectedIndex === null || !matches.includes(this.selectedIndex))) {
+        await this.select(matches[0]);
+        this.revealRequest++;
+      }
+    }, delay);
+  }
+
+  /** Select the next (or previous) matching commit. */
+  async gotoMatch(back: boolean) {
+    const target = this.matches ? nextMatch(this.matches, this.selectedIndex, back) : null;
+    if (target === null) return;
+    await this.select(target);
+    this.revealRequest++;
+  }
+
+  clearFilter() {
+    this.filter = '';
+    this.searchCommits();
+  }
+
+  /** Show one author's commits (from the Contributors view). */
+  showAuthor(email: string) {
+    this.view = 'commits';
+    this.filter = email;
+    this.searchCommits(0);
   }
 
   /** A row if its page is loaded; requests the page otherwise. */

@@ -10,8 +10,10 @@ pub mod cli;
 mod commit;
 mod diff;
 mod history;
+mod inspect;
 mod ops;
 mod refs;
+mod rewrite;
 mod tree;
 mod working;
 
@@ -21,11 +23,13 @@ use serde::Serialize;
 
 pub use commit::{CommitDetails, FileChange, FileStatus, Signature};
 pub use diff::{DiffLine, DiffOptions, FileDiff, Hunk, LineKind, word_ranges};
-pub use history::{CommitSummary, History, RefLabel, RefLabelKind};
+pub use history::{CommitSummary, Contributor, History, RefLabel, RefLabelKind, WEEKS};
+pub use inspect::{Blame, BlameCommit, BlameLine, FileRevision};
 pub use ops::{ConflictSides, MergeMode, Operation, Progress, PullMode, PushOptions, SideChange};
 pub use refs::{
     BranchRef, LastCommit, Refs, RemoteBranch, RemoteRefs, Stash, Submodule, Tag, Worktree,
 };
+pub use rewrite::{PlanCommit, RebaseAction, RebasePlan, RebaseStep, ResetMode};
 pub use tree::{Blob, BlobContent};
 pub use working::{LineAction, LineRef, Side, StatusFile, WorkingStatus};
 

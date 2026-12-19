@@ -13,6 +13,13 @@ export function describeOperation(op: Operation, conflicts: number): { title: st
       };
     case 'rebase': {
       const step = op.step ? ` (commit ${op.step[0]} of ${op.step[1]})` : '';
+      if (op.editing && conflicts === 0) {
+        return {
+          title: `Rebasing “${op.theirs}”: stopped to edit${step}`,
+          detail: 'Change files, stage them and Continue to amend this commit (or Continue to keep it as it is).',
+          abort: 'Abort Rebase',
+        };
+      }
       return {
         title: `Rebasing “${op.theirs}” onto “${op.ours}”${step}`,
         detail: conflicts > 0 ? left : `${left} Continue to go on.`,

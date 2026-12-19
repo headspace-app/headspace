@@ -1,6 +1,9 @@
 <script lang="ts">
   // The File Tree tab: every file at the commit, and the selected file's content.
+  import { writeText } from '../clipboard';
   import * as ipc from '../ipc';
+  import { openTool } from '../tools/windows';
+  import { popup } from '../ui/menu';
   import FileList from '../files/FileList.svelte';
   import ViewToggle from '../files/ViewToggle.svelte';
   import { panes, setPane } from '../ui/panes.svelte';
@@ -8,6 +11,17 @@
   import BlobView from './BlobView.svelte';
 
   let { repoId, oid }: { repoId: number; oid: string } = $props();
+
+  function menu(path: string) {
+    selected = path;
+    const fail = () => {};
+    void popup([
+      { label: 'Blame', action: () => void openTool({ tool: 'blame', repoId, path, rev: oid }).catch(fail) },
+      { label: 'File History', action: () => void openTool({ tool: 'history', repoId, path }).catch(fail) },
+      'separator',
+      { label: 'Copy Path', action: () => void writeText(path) },
+    ]);
+  }
 
   let files = $state<string[]>([]);
   let error = $state<string | null>(null);
@@ -51,6 +65,7 @@
           pathOf={(p: string) => p}
           {selected}
           onselect={(p: string) => (selected = p)}
+          oncontext={(p: string) => menu(p)}
           mode={filter.trim() ? 'list' : mode}
           collapsed
         />

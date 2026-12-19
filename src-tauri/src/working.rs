@@ -131,7 +131,7 @@ pub async fn repo_discard(
 }
 
 /// `dir/rel`, refusing paths that would leave `dir`.
-fn inside(dir: &Path, rel: &str) -> CmdResult<PathBuf> {
+pub(crate) fn inside(dir: &Path, rel: &str) -> CmdResult<PathBuf> {
     let p = Path::new(rel);
     if p.components().any(|c| !matches!(c, Component::Normal(_))) {
         return Err(CommandError::Other(format!("Refusing to touch {rel}")));

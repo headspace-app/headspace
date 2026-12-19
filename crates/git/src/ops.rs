@@ -9,7 +9,7 @@ use crate::cli::{Git, Outcome, Running};
 use crate::{Error, Repository, Result};
 
 /// Names and revisions passed to git as arguments must not look like options.
-fn arg<'a>(value: &'a str, what: &str) -> Result<&'a str> {
+pub(crate) fn arg<'a>(value: &'a str, what: &str) -> Result<&'a str> {
     if value.trim().is_empty() || value.starts_with('-') || value.contains(['\n', '\0']) {
         Err(Error::Cli(format!("Not a valid {what}: {value:?}")))
     } else {
@@ -59,7 +59,7 @@ pub struct Progress<'a> {
 
 impl Git {
     /// After a failed merge, rebase or pull: conflicts are an outcome, anything else an error.
-    fn outcome(&self, dir: &Path, result: Result<String>) -> Result<Outcome> {
+    pub(crate) fn outcome(&self, dir: &Path, result: Result<String>) -> Result<Outcome> {
         match result {
             Ok(_) => Ok(Outcome::Done),
             Err(e) => {
@@ -428,6 +428,9 @@ pub struct Operation {
     pub message: Option<String>,
     /// For a rebase: the step and the number of steps.
     pub step: Option<(usize, usize)>,
+    /// An interactive rebase stopped at an `edit` step (not for conflicts): change the
+    /// files, stage them and Continue to amend the commit.
+    pub editing: bool,
 }
 
 /// Whether each side of a conflicted file has it, and how it changed it.
@@ -460,6 +463,7 @@ impl Repository {
 
         let (mut ours, mut theirs) = (head_name.clone(), String::new());
         let mut step = None;
+        let mut editing = false;
         match state {
             "merge" => {
                 if let Some(oid) = first_line("MERGE_HEAD") {
@@ -484,6 +488,7 @@ impl Repository {
                     "rebase-merge" => num("msgnum").zip(num("end")),
                     _ => num("next").zip(num("last")),
                 };
+                editing = git_dir.join(dir).join("amend").is_file();
             }
             "cherry-pick" => {
                 if let Some(oid) = first_line("CHERRY_PICK_HEAD") {
@@ -511,6 +516,7 @@ impl Repository {
             theirs,
             message: message.filter(|m| !m.is_empty()),
             step,
+            editing,
         }))
     }
 

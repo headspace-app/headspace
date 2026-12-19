@@ -4,6 +4,7 @@
 mod askpass;
 mod commands;
 mod config;
+mod history;
 #[cfg(target_os = "macos")]
 mod menu;
 mod ops;
@@ -85,6 +86,17 @@ fn main() {
             repo::repo_blob_bytes,
             repo::clone_default_name,
             repo::repo_clone,
+            history::repo_cherry_pick,
+            history::repo_revert,
+            history::repo_reset,
+            history::repo_rebase_plan,
+            history::repo_rebase_interactive,
+            history::repo_blame,
+            history::repo_file_history,
+            history::repo_search,
+            history::repo_contributors,
+            history::repo_read_file,
+            history::repo_resolve_file,
             working::repo_status,
             working::repo_working_diff,
             working::repo_working_bytes,
