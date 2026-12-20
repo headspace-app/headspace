@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Repository Manager content: open or clone a repository.
-  import { Download, FolderOpen } from '@lucide/svelte';
-  import { chooseAndOpen } from './actions';
+  // Repository Manager content when no repository is selected: open, clone or create one.
+  import { Download, FolderOpen, FolderPlus } from '@lucide/svelte';
+  import { chooseAndOpen, newRepository } from './actions';
 
   let { onclone }: { onclone: () => void } = $props();
 </script>
@@ -13,6 +13,7 @@
   <div class="actions">
     <button class="btn" onclick={() => void chooseAndOpen()}><FolderOpen size={14} /> Open…</button>
     <button class="btn" onclick={onclone}><Download size={14} /> Clone…</button>
+    <button class="btn" onclick={() => void newRepository()}><FolderPlus size={14} /> New…</button>
   </div>
 </div>
 

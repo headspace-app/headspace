@@ -64,7 +64,7 @@
       </div>
     {:else if repo.view === 'tree'}
       {#if treeOid}
-        <FileTreeView repoId={repo.id} oid={treeOid} />
+        <FileTreeView repoId={repo.id} oid={treeOid} reveal={repo.revealFile} revealed={() => (repo.revealFile = null)} />
       {:else}
         <Placeholder icon={FolderTree} title="No files yet" text="This repository has no commits, so there is no file tree to show." />
       {/if}

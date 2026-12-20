@@ -21,6 +21,71 @@ pub struct AppState {
     pub open_tabs: Vec<String>,
     /// Index into `open_tabs`; `None` when the Repository Manager was active.
     pub active_tab: Option<usize>,
+    /// The Repository Manager's repositories, in user folders.
+    pub library: Library,
+}
+
+/// Repositories the user keeps in the Repository Manager, grouped in folders (nested).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Library {
+    pub folders: Vec<Folder>,
+    pub repos: Vec<LibraryRepo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Folder {
+    pub id: u32,
+    pub name: String,
+    /// The folder it is in; `None` at the top.
+    #[serde(default)]
+    pub parent: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LibraryRepo {
+    pub path: String,
+    #[serde(default)]
+    pub folder: Option<u32>,
+}
+
+impl Library {
+    /// Drop duplicates and empty names, and move anything whose folder is missing (or
+    /// whose parents loop) to the top.
+    pub fn normalized(mut self) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        self.folders
+            .retain(|f| !f.name.trim().is_empty() && seen.insert(f.id));
+        let ids: std::collections::HashSet<u32> = self.folders.iter().map(|f| f.id).collect();
+        for f in &mut self.folders {
+            if f.parent.is_some_and(|p| !ids.contains(&p) || p == f.id) {
+                f.parent = None;
+            }
+        }
+        // Break cycles: walk up from each folder; a revisit means a loop.
+        let parents: std::collections::HashMap<u32, Option<u32>> =
+            self.folders.iter().map(|f| (f.id, f.parent)).collect();
+        for f in &mut self.folders {
+            let mut visited = std::collections::HashSet::from([f.id]);
+            let mut at = f.parent;
+            while let Some(p) = at {
+                if !visited.insert(p) {
+                    f.parent = None;
+                    break;
+                }
+                at = parents.get(&p).copied().flatten();
+            }
+        }
+        let mut paths = std::collections::HashSet::new();
+        self.repos
+            .retain(|r| !r.path.is_empty() && paths.insert(r.path.clone()));
+        for r in &mut self.repos {
+            if r.folder.is_some_and(|f| !ids.contains(&f)) {
+                r.folder = None;
+            }
+        }
+        self
+    }
 }
 
 impl Default for AppState {
@@ -30,6 +95,7 @@ impl Default for AppState {
             recent: Vec::new(),
             open_tabs: Vec::new(),
             active_tab: None,
+            library: Library::default(),
         }
     }
 }
@@ -60,6 +126,7 @@ impl AppState {
         if self.active_tab.is_some_and(|i| i >= self.open_tabs.len()) {
             self.active_tab = None;
         }
+        self.library = std::mem::take(&mut self.library).normalized();
         self.version = STATE_VERSION;
         self
     }
@@ -104,6 +171,47 @@ mod tests {
         assert_eq!(AppState::load(&p), s);
         std::fs::write(&p, "{not json").unwrap();
         assert_eq!(AppState::load(&p), AppState::default());
+    }
+
+    #[test]
+    fn library_repairs_bad_folders() {
+        let f = |id, name: &str, parent| Folder {
+            id,
+            name: name.into(),
+            parent,
+        };
+        let r = |path: &str, folder| LibraryRepo {
+            path: path.into(),
+            folder,
+        };
+        let lib = Library {
+            folders: vec![
+                f(1, "Work", None),
+                f(2, "Client", Some(1)),
+                f(3, "Loop a", Some(4)),
+                f(4, "Loop b", Some(3)),
+                f(5, "Orphan", Some(99)),
+                f(1, "Duplicate id", None),
+                f(6, "  ", None),
+            ],
+            repos: vec![
+                r("/a", Some(2)),
+                r("/a", None),
+                r("/b", Some(6)),
+                r("", None),
+            ],
+        }
+        .normalized();
+        let parents: Vec<(u32, Option<u32>)> =
+            lib.folders.iter().map(|f| (f.id, f.parent)).collect();
+        assert_eq!(parents[0..2], [(1, None), (2, Some(1))]);
+        assert!(
+            parents[2..4].iter().any(|(_, p)| p.is_none()),
+            "a loop is broken"
+        );
+        assert_eq!(parents[4], (5, None));
+        assert_eq!(lib.folders.len(), 5);
+        assert_eq!(lib.repos, [r("/a", Some(2)), r("/b", None)]);
     }
 
     #[test]

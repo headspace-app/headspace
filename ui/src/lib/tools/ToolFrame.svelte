@@ -1,23 +1,29 @@
 <script lang="ts">
-  // The frame of a secondary window (diff, blame, history, resolver): follows the app's
-  // theme and closes on Escape.
+  // The frame of a secondary window (diff, blame, history, resolver, Preferences): follows
+  // the app's theme, text size and settings changed in other windows; closes on Escape.
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount, type Snippet } from 'svelte';
   import { settings } from '../settings.svelte';
-  import { applyTheme, systemQuery } from '../theme';
+  import { followOtherWindows } from '../windowSync';
+  import { applyFontSize, applyTheme, systemQuery } from '../theme';
 
   let { children, escape = true }: { children: Snippet; escape?: boolean } = $props();
   let systemDark = $state(false);
 
   $effect(() => applyTheme(settings.current.appearance.theme, systemDark));
+  $effect(() => applyFontSize(settings.current.appearance.font_size));
 
   onMount(() => {
     void settings.load().catch(() => {});
+    const stopSync = followOtherWindows();
     const query = systemQuery();
     systemDark = query.matches;
     const onSystem = (e: MediaQueryListEvent) => (systemDark = e.matches);
     query.addEventListener('change', onSystem);
-    return () => query.removeEventListener('change', onSystem);
+    return () => {
+      query.removeEventListener('change', onSystem);
+      stopSync();
+    };
   });
 
   function keydown(e: KeyboardEvent) {

@@ -1,8 +1,11 @@
 //! Native macOS menu bar. Custom items emit a `menu` event carrying the item id; the UI maps
-//! ids to actions (ui/src/lib/commands.ts).
+//! ids to actions (ui/src/lib/commands.ts). Shortcuts changed in Preferences replace the
+//! defaults here; the menu is rebuilt when they change.
 
 use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Emitter, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+use crate::config::AppConfig;
 
 /// Custom menu items: id, label, accelerator.
 const FILE_ITEMS: &[(&str, &str, Option<&str>)] = &[
@@ -33,18 +36,40 @@ const REPOSITORY_ITEMS: &[(&str, &str, Option<&str>)] = &[
     ("open-terminal", "Open in Terminal", Some("CmdOrCtrl+Alt+T")),
 ];
 
+/// The accelerator for a command: the user's (empty: none), else the default.
+fn accelerator(
+    overrides: &std::collections::BTreeMap<String, String>,
+    id: &str,
+    default: Option<&str>,
+) -> Option<String> {
+    match overrides.get(id) {
+        Some(a) if a.is_empty() => None,
+        Some(a) => Some(a.clone()),
+        None => default.map(str::to_owned),
+    }
+}
+
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    build_with(app, true)
+}
+
+/// The menu; without the commands' shortcuts while Preferences records a new one (the menu
+/// bar would take the keys first).
+pub fn build_with<R: Runtime>(app: &AppHandle<R>, shortcuts: bool) -> tauri::Result<Menu<R>> {
+    let overrides = app
+        .try_state::<AppConfig>()
+        .map(|c| c.settings().shortcuts)
+        .unwrap_or_default();
     let item = |(id, label, accel): &(&str, &str, Option<&str>)| {
-        let b = MenuItemBuilder::with_id(*id, *label);
-        match accel {
-            Some(a) => b.accelerator(*a).build(app),
-            None => b.build(app),
+        let b = || MenuItemBuilder::with_id(*id, *label);
+        match accelerator(&overrides, id, *accel).filter(|_| shortcuts) {
+            // A shortcut the menu can't parse is left off rather than failing the menu.
+            Some(a) => b().accelerator(&a).build(app).or_else(|_| b().build(app)),
+            None => b().build(app),
         }
     };
 
-    let settings = MenuItemBuilder::with_id("settings", "Settings…")
-        .accelerator("CmdOrCtrl+,")
-        .build(app)?;
+    let settings = item(&("settings", "Preferences…", Some("CmdOrCtrl+,")))?;
     let app_menu = SubmenuBuilder::new(app, "Headspace")
         .about(None)
         .separator()

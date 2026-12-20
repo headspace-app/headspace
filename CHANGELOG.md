@@ -8,7 +8,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ### Added
 
-- GitHub accounts (Settings → Accounts, and the start screen): sign in with the browser (a code to enter on github.com) or with a personal access token, also for GitHub Enterprise. Tokens are kept in the macOS Keychain, Windows Credential Manager or the Linux Secret Service, never in Headspace's files. Fetch, pull, push and clone over HTTPS use the signed-in account instead of asking for a password.
+- Repository Manager: keep your repositories in a list with folders (Add Repository, Scan Folder for Repositories, New Repository, New Folder; rename, move and delete from the context menus). Selecting one shows its summary: branch, changed files, size, commits, first and last commit, and its remotes with links to the repository, issues and pull requests on GitHub; its README; and statistics (commits per month over the last year, files by type). Double-click to open it.
+- Quick Launch (⌘P / Ctrl+P): find and run commands, open repositories, check out branches, show tags, files and commits from one field.
+- Preferences (replaces Settings) in its own window (⌘, / Ctrl+,), in sections: General, Appearance, Accounts, Git, Diff, Tools and Shortcuts. Changes apply at once in every window.
+- Automatic fetch for open repositories (Preferences → General), using signed-in accounts and never asking for a password.
+- Text size (Preferences → Appearance) scales all of Headspace's windows.
+- Your name and email for commits can be set in Preferences → Git (the global git config).
+- Custom keyboard shortcuts (Preferences → Shortcuts): click a command and press the new keys.
+- Pull request descriptions are shown as formatted Markdown.
+- GitHub accounts (Preferences → Accounts, and the start screen): sign in with the browser (a code to enter on github.com) or with a personal access token, also for GitHub Enterprise. Tokens are kept in the macOS Keychain, Windows Credential Manager or the Linux Secret Service, never in Headspace's files. Fetch, pull, push and clone over HTTPS use the signed-in account instead of asking for a password.
 - Pull Requests view: open, closed or all pull requests of the repository's GitHub remote, filterable; each with its description, checks, reviews, commits and file changes. Check one out (as its own branch, or `pr-<number>` from a fork), or open it on GitHub.
 - Create Pull Request (Repository menu, a branch's context menu, or the Pull Requests view): pushes the branch first if needed, works across forks, and can create drafts.
 - `#123` and web links in commit messages open in the browser; Open on GitHub for remotes and commits.
@@ -19,8 +27,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - A conflict resolver window: ours and theirs side by side with a checkbox on every conflicting line; the checked lines make the result shown below (ours first, or theirs first per conflict; "Keep neither" drops both). The result can be edited by hand, then saved and marked resolved.
 - Contributors view: everyone who committed (as `.mailmap` names them), with commit counts, share and weekly activity over the last year; click one to see their commits. Authors in the commit list also follow `.mailmap`.
 - Windows and Linux: a frameless window with repository tabs in the title bar, a menu button with the app's menus, window buttons, and the same keyboard shortcuts with Ctrl; installers for Windows (NSIS, MSI) and Linux (deb, rpm, AppImage).
-- Credential prompts on Windows; Show in File Explorer / file manager; Open in Terminal with Windows Terminal, PowerShell, Command Prompt, Git Bash or the Linux terminals (set in Settings, or found automatically).
-- A warning when git can't be run, and a Git executable setting.
+- Credential prompts on Windows; Show in File Explorer / file manager; Open in Terminal with Windows Terminal, PowerShell, Command Prompt, Git Bash or the Linux terminals (set in Preferences, or found automatically).
+- A warning when git can't be run, and a Git executable setting (Preferences → Git).
 
 ### Changed
 

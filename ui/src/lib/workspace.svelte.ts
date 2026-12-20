@@ -1,10 +1,16 @@
-// Opening, closing and restoring repository tabs, and the recent list.
+// Opening, closing and restoring repository tabs, the recent list, and the Repository
+// Manager's folders of repositories.
 import * as ipc from './ipc';
+import type { Library } from './ipc';
+import { emptyLibrary } from './manager/library';
 import { RepoTab } from './repo/repo.svelte';
 import { tabs } from './tabs.svelte';
 
 class Workspace {
   recent = $state<string[]>([]);
+  library = $state<Library>(emptyLibrary());
+  /** The repository whose summary the Repository Manager shows; null shows the welcome. */
+  selected = $state<string | null>(null);
   /** Shown above the content until dismissed (failed opens and the like). */
   message = $state<string | null>(null);
 
@@ -41,6 +47,15 @@ class Workspace {
     this.persist();
   }
 
+  /** Save the folders and repositories (shown at once, saved in the background). */
+  setLibrary(next: Library) {
+    this.library = next;
+    ipc
+      .librarySave(next)
+      .then((s) => (this.library = s.library))
+      .catch((e) => (this.message = `Could not save the repository list: ${e}`));
+  }
+
   async removeRecent(path: string) {
     this.recent = (await ipc.recentRemove(path)).recent;
   }
@@ -49,6 +64,7 @@ class Workspace {
   async restore() {
     const state = await ipc.stateGet().catch(() => null);
     this.recent = state?.recent ?? [];
+    this.library = state?.library ?? emptyLibrary();
     const paths = state?.open_tabs ?? [];
     for (const p of paths) {
       tabs.openManager();

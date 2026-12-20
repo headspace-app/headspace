@@ -54,13 +54,43 @@ pub fn settings_get(config: State<'_, AppConfig>) -> SettingsResponse {
 }
 
 #[tauri::command]
-pub fn settings_save(config: State<'_, AppConfig>, settings: Settings) -> CmdResult<Settings> {
+pub fn settings_save(
+    app: tauri::AppHandle,
+    config: State<'_, AppConfig>,
+    settings: Settings,
+) -> CmdResult<Settings> {
     let settings = settings.normalized();
+    let shortcuts_changed = config.settings.read().shortcuts != settings.shortcuts;
     if let Some(paths) = &config.paths {
         settings
             .save(&paths.settings())
             .map_err(|e| CommandError::Other(e.to_string()))?;
     }
     *config.settings.write() = settings.clone();
+    #[cfg(target_os = "macos")]
+    if shortcuts_changed {
+        let menu = crate::menu::build(&app).map_err(|e| CommandError::Other(e.to_string()))?;
+        app.set_menu(menu)
+            .map_err(|e| CommandError::Other(e.to_string()))?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, shortcuts_changed);
     Ok(settings)
+}
+
+/// Turn the menu bar's command shortcuts off (while Preferences records one; the menu bar
+/// would take the keys first) and back on. macOS only: on Windows and Linux the UI matches
+/// shortcuts itself.
+#[tauri::command]
+pub fn menu_shortcuts(app: tauri::AppHandle, enabled: bool) -> CmdResult<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let menu = crate::menu::build_with(&app, enabled)
+            .map_err(|e| CommandError::Other(e.to_string()))?;
+        app.set_menu(menu)
+            .map_err(|e| CommandError::Other(e.to_string()))?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, enabled);
+    Ok(())
 }

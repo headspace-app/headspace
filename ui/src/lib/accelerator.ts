@@ -107,3 +107,20 @@ export function matchesAccelerator(accel: string | null | undefined, e: Keys, ma
 export function primaryModifier(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>, mac = isMac): boolean {
   return mac ? e.metaKey : e.ctrlKey;
 }
+
+/**
+ * The accelerator for a key press, for recording a shortcut: `CmdOrCtrl` for the platform's
+ * main modifier (⌘ on macOS, Ctrl elsewhere). Null while only modifiers are held, or for a
+ * key without a modifier (function keys may stand alone).
+ */
+export function acceleratorFromEvent(e: Keys, mac = isMac): string | null {
+  const key = keyOf(e.code);
+  if (!key) return null;
+  const main = mac ? e.metaKey : e.ctrlKey;
+  const other = mac ? e.ctrlKey : e.metaKey;
+  const mods = [main && 'CmdOrCtrl', other && (mac ? 'Ctrl' : 'Super'), e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
+  // Shift alone changes what a key types; it isn't a shortcut.
+  const real = main || other || e.altKey;
+  if (!real && !/^F\d+$/.test(key)) return null;
+  return [...mods, key].join('+');
+}

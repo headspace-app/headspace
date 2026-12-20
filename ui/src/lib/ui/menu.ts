@@ -1,6 +1,7 @@
 // Native context menus (and the title bar's app menu on Windows and Linux).
 import { LogicalPosition } from '@tauri-apps/api/dpi';
 import { Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu';
+import { zoom } from '../theme';
 
 export type MenuEntry =
   | { label: string; action: () => void; enabled?: boolean; accelerator?: string }
@@ -22,5 +23,6 @@ function build(entries: MenuEntry[]): Promise<Item[]> {
 /** Show a menu at the mouse, or at `at` (window coordinates) for a button's menu. */
 export async function popup(entries: MenuEntry[], at?: { x: number; y: number }) {
   const menu = await Menu.new({ items: await build(entries) });
-  await menu.popup(at ? new LogicalPosition(at.x, at.y) : undefined);
+  // Page coordinates are zoomed by the text size setting; the menu wants window coordinates.
+  await menu.popup(at ? new LogicalPosition(at.x * zoom, at.y * zoom) : undefined);
 }

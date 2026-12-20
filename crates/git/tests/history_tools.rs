@@ -331,3 +331,71 @@ fn search_and_contributors() {
     let recent = all.contributors(now);
     assert_eq!(recent[0].weeks.iter().sum::<u32>(), 2);
 }
+
+#[test]
+fn summary_statistics_and_finding_repositories() {
+    let dir = repo();
+    let d = dir.path();
+    commit(d, "README.md", "# Hello\n", "readme");
+    commit(d, "src/main.rs", "fn main() {}\n", "code");
+    commit(d, "src/lib.rs", "pub fn x() {}\n", "more code");
+    write(d, "a.txt", "changed\n");
+    write(d, "new.txt", "new\n");
+    git(
+        d,
+        &["remote", "add", "origin", "https://github.com/o/r.git"],
+    );
+
+    let r = Repository::open(d).unwrap();
+    let s = r.summary().unwrap();
+    assert_eq!(s.commits, 4);
+    assert_eq!(s.branch.as_deref(), Some("main"));
+    assert_eq!(s.changed_files, 2);
+    assert!(s.size > 0);
+    assert!(s.first_commit.unwrap() <= s.last_commit.unwrap());
+    assert_eq!(
+        s.remotes,
+        [("origin".to_owned(), "https://github.com/o/r.git".to_owned())]
+    );
+    assert_eq!(
+        s.readme,
+        Some(("README.md".to_owned(), "# Hello\n".to_owned()))
+    );
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let st = r.statistics(now).unwrap();
+    assert_eq!(st.months.len(), headspace_git::MONTHS);
+    assert_eq!(st.months.last().unwrap().1, 4, "all commits are this month");
+    assert_eq!(st.files, 4);
+    let rs = st.types.iter().find(|t| t.ext == "rs").unwrap();
+    assert_eq!((rs.files, rs.bytes), (2, 27));
+
+    // Finding: the repository, one nested deeper, and none inside node_modules or hidden dirs.
+    let root = tempfile::tempdir().unwrap();
+    for p in [
+        "a",
+        "group/b",
+        "node_modules/c",
+        ".hidden/d",
+        "deep/1/2/3/4/e",
+    ] {
+        let at = root.path().join(p);
+        std::fs::create_dir_all(&at).unwrap();
+        git(&at, &["init", "-q"]);
+    }
+    std::fs::create_dir_all(root.path().join("a/inner")).unwrap();
+    git(&root.path().join("a/inner"), &["init", "-q"]);
+    let found: Vec<String> = headspace_git::find_repositories(root.path(), 3)
+        .iter()
+        .map(|p| {
+            p.strip_prefix(root.path())
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    assert_eq!(found, ["a", "group/b"]);
+}

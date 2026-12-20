@@ -1,4 +1,5 @@
 // Diff viewer options, shared by every diff and remembered between launches.
+import { broadcast } from '../sync';
 
 export interface DiffPrefs {
   split: boolean;
@@ -23,6 +24,7 @@ export const diffPrefs = $state<DiffPrefs>(typeof localStorage === 'undefined' ?
 
 export function saveDiffPrefs() {
   localStorage.setItem(KEY, JSON.stringify(diffPrefs));
+  broadcast('diff-prefs', $state.snapshot(diffPrefs));
 }
 
 /** Context steps for the fewer/more buttons. */

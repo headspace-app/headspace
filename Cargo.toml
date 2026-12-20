@@ -35,6 +35,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # Account tokens: macOS Keychain, Windows Credential Manager, Linux Secret Service (pure-Rust
 # D-Bus, so no system library is needed to build).
 keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
+# README and pull request descriptions (raw HTML is dropped, see src-tauri/src/markdown.rs).
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 tokio = { version = "1", features = ["rt", "macros", "time"] }
 
 [profile.release]

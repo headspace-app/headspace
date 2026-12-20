@@ -10,7 +10,15 @@
   import Splitter from '../ui/Splitter.svelte';
   import BlobView from './BlobView.svelte';
 
-  let { repoId, oid }: { repoId: number; oid: string } = $props();
+  /** `reveal` selects that file (from Quick Launch); `revealed` is called once it has. */
+  let { repoId, oid, reveal = null, revealed }: { repoId: number; oid: string; reveal?: string | null; revealed?: () => void } = $props();
+
+  $effect(() => {
+    if (!reveal) return;
+    selected = reveal;
+    filter = '';
+    revealed?.();
+  });
 
   function menu(path: string) {
     selected = path;

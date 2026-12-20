@@ -20,7 +20,7 @@ export const isLinux = platform === 'linux';
 /** "Reveal in Finder" and the like. */
 export const REVEAL_LABEL = isMac ? 'Reveal in Finder' : isWindows ? 'Show in File Explorer' : 'Show in File Manager';
 
-/** Terminal apps suggested in Settings (what `open -a`, Windows or $PATH knows them as). */
+/** Terminal apps suggested in Preferences (what `open -a`, Windows or $PATH knows them as). */
 export const TERMINALS: Record<Platform, string[]> = {
   mac: ['Terminal', 'iTerm', 'Warp', 'Ghostty', 'kitty', 'WezTerm', 'Alacritty', 'Termex'],
   windows: ['Windows Terminal', 'PowerShell', 'pwsh', 'Command Prompt', 'Git Bash'],

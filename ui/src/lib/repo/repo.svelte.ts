@@ -60,6 +60,8 @@ export class RepoTab {
   cancellable = $state(false);
   /** The merge, rebase, cherry-pick or revert in progress. */
   operation = $state<Operation | null>(null);
+  /** A file for the File Tree to select (Quick Launch). */
+  revealFile = $state<string | null>(null);
   /** Remotes on GitHub (or another hosting service), `origin` first. */
   hosted = $state<HostedRemote[]>([]);
   /** The Pull Requests view: open one at this number when it next shows. */

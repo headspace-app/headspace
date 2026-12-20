@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The Accounts part of Settings: who is signed in where, Sign In, and Remove.
+  // The Accounts part of Preferences: who is signed in where, Sign In, and Remove.
   import { CircleUserRound, LogOut, Plus } from '@lucide/svelte';
   import { confirmAction } from '../ui/confirm';
   import { accounts } from './accounts.svelte';

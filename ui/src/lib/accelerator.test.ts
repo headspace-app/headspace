@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayAccelerator, matchesAccelerator, primaryModifier, withShortcut } from './accelerator';
+import { acceleratorFromEvent, displayAccelerator, matchesAccelerator, primaryModifier, withShortcut } from './accelerator';
 import { detectPlatform } from './platform';
 
 const key = (code: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({
@@ -54,5 +54,25 @@ describe('detectPlatform', () => {
     expect(detectPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15')).toBe('mac');
     expect(detectPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/120')).toBe('windows');
     expect(detectPlatform('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15')).toBe('linux');
+  });
+});
+
+describe('acceleratorFromEvent', () => {
+  it('records shortcuts the platform way', () => {
+    expect(acceleratorFromEvent(key('KeyK', { metaKey: true, shiftKey: true }), true)).toBe('CmdOrCtrl+Shift+K');
+    expect(acceleratorFromEvent(key('KeyK', { ctrlKey: true, shiftKey: true }), false)).toBe('CmdOrCtrl+Shift+K');
+    expect(acceleratorFromEvent(key('ArrowUp', { ctrlKey: true, altKey: true }), true)).toBe('Ctrl+Alt+Up');
+    expect(acceleratorFromEvent(key('F5'), false)).toBe('F5');
+  });
+
+  it('round-trips with matching', () => {
+    const e = key('Digit3', { metaKey: true, altKey: true });
+    expect(matchesAccelerator(acceleratorFromEvent(e, true), e, true)).toBe(true);
+  });
+
+  it('needs a modifier and a real key', () => {
+    expect(acceleratorFromEvent(key('KeyK'), true)).toBeNull();
+    expect(acceleratorFromEvent(key('KeyK', { shiftKey: true }), true)).toBeNull();
+    expect(acceleratorFromEvent(key('ShiftLeft', { shiftKey: true, metaKey: true }), true)).toBeNull();
   });
 });

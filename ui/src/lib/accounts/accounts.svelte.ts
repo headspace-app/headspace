@@ -1,7 +1,9 @@
 // Signed-in accounts (the list lives in Rust; tokens in the system's password store) and the
-// sign-in dialog's state. The dialog (SignInDialog.svelte) is mounted once in App.
+// sign-in dialog's state. The dialog (SignInDialog.svelte) is mounted in App and in the
+// Preferences window.
 import * as ipc from '../ipc';
 import type { Account } from '../ipc';
+import { broadcast } from '../sync';
 
 class AccountsState {
   list = $state<Account[]>([]);
@@ -22,12 +24,14 @@ class AccountsState {
   added(account: Account) {
     this.list = [...this.list.filter((a) => a.id !== account.id), account];
     this.version++;
+    broadcast('accounts', null);
   }
 
   async remove(id: string) {
     await ipc.accountRemove(id);
     this.list = this.list.filter((a) => a.id !== id);
     this.version++;
+    broadcast('accounts', null);
   }
 
   forHost(host: string): Account | undefined {

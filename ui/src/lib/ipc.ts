@@ -21,7 +21,25 @@ export interface AppState {
   recent: string[];
   open_tabs: string[];
   active_tab: number | null;
+  library: Library;
 }
+
+/** The Repository Manager's repositories in user folders (state.json, snake_case). */
+export interface Library {
+  folders: LibraryFolder[];
+  repos: LibraryRepo[];
+}
+export interface LibraryFolder {
+  id: number;
+  name: string;
+  parent: number | null;
+}
+export interface LibraryRepo {
+  path: string;
+  folder: number | null;
+}
+
+export const librarySave = (library: Library) => invoke<AppState>('library_save', { library });
 
 export const stateGet = () => invoke<AppState>('state_get');
 export const stateSaveTabs = (openTabs: string[], activeTab: number | null) =>
@@ -618,3 +636,57 @@ export const repoCheckoutPullRequest = (
   branch: string,
   onProgress: (l: string) => void,
 ) => invoke<boolean>('repo_checkout_pull_request', { id, remote, number, head, branch, progress: channel(onProgress) });
+
+// ---- Repository Manager, Preferences (Phase 7)
+
+export interface RemoteLink {
+  name: string;
+  url: string;
+  webUrl: string | null;
+  github: boolean;
+}
+
+export interface RepoSummary {
+  path: string;
+  name: string;
+  branch: string | null;
+  detached: boolean;
+  changedFiles: number;
+  size: number;
+  commits: number;
+  firstCommit: number | null;
+  lastCommit: number | null;
+  remotes: RemoteLink[];
+  readmeName: string | null;
+  readmeHtml: string | null;
+}
+
+export interface FileType {
+  ext: string;
+  files: number;
+  bytes: number;
+}
+
+export interface Statistics {
+  /** `[YYYY-MM, commits]`, oldest first. */
+  months: [string, number][];
+  types: FileType[];
+  files: number;
+}
+
+export interface Identity {
+  name: string;
+  email: string;
+}
+
+export const repoSummary = (path: string) => invoke<RepoSummary>('repo_summary', { path });
+export const repoStatistics = (path: string) => invoke<Statistics>('repo_statistics', { path });
+export const reposScan = (dir: string) => invoke<string[]>('repos_scan', { dir });
+export const repoInit = (path: string) => invoke<void>('repo_init', { path });
+export const gitIdentity = () => invoke<Identity>('git_identity');
+export const gitSetIdentity = (name: string, email: string) => invoke<void>('git_set_identity', { name, email });
+/** Markdown as HTML that is safe to insert (raw HTML dropped, only web links). */
+export const markdownRender = (text: string, base: string | null) => invoke<string>('markdown_render', { text, base });
+export const repoFetchQuietly = (id: RepoId) => invoke<void>('repo_fetch_quietly', { id });
+/** macOS: the menu bar's command shortcuts off while Preferences records one. */
+export const menuShortcuts = (enabled: boolean) => invoke<void>('menu_shortcuts', { enabled });

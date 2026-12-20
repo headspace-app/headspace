@@ -15,6 +15,35 @@ use crate::config::AppConfig;
 use crate::repo::Repos;
 use crate::working::context;
 
+/// Fetch all remotes in the background (automatic fetch): no progress, no prompts (only
+/// signed-in accounts answer), and not cancellable from the toolbar.
+#[tauri::command]
+pub async fn repo_fetch_quietly(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    askpass: State<'_, Arc<Askpass>>,
+    id: u32,
+) -> CmdResult {
+    let (dir, _, git) = context(&repos, &config, id)?;
+    let askpass = askpass.inner().clone();
+    blocking(move || {
+        let prompts = askpass::Session::start_quiet(askpass)?;
+        let git = git.with_env(prompts.env());
+        git.fetch(
+            &dir,
+            None,
+            false,
+            false,
+            Progress {
+                line: &mut |_| {},
+                started: &mut |_| {},
+            },
+        )?;
+        Ok(())
+    })
+    .await
+}
+
 /// Run a network operation: credential prompts go to the UI, progress lines to `progress`,
 /// and the running git is kept on the session so `repo_cancel` can stop it.
 async fn network<T: Send + 'static>(

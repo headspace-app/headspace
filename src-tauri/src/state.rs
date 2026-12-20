@@ -1,6 +1,6 @@
 //! Remembered state: recent repositories and the tabs to reopen (`state.json`).
 
-use headspace_config::{AppState, Paths};
+use headspace_config::{AppState, Library, Paths};
 use parking_lot::Mutex;
 use tauri::State;
 
@@ -63,4 +63,10 @@ pub fn state_save_tabs(
 #[tauri::command]
 pub fn recent_remove(store: State<'_, StateStore>, path: String) -> CmdResult<AppState> {
     store.update(|s| s.recent.retain(|p| *p != path))
+}
+
+/// Replace the Repository Manager's folders and repositories.
+#[tauri::command]
+pub fn library_save(store: State<'_, StateStore>, library: Library) -> CmdResult<AppState> {
+    store.update(|s| s.library = library)
 }

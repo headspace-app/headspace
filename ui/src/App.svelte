@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { commandForKey, MENUS, runCommand, type CommandHandlers } from './lib/commands';
+  import { acceleratorOf, commandForKey, MENUS, runCommand, type CommandHandlers } from './lib/commands';
   import * as ipc from './lib/ipc';
   import type { RepoChanged } from './lib/ipc';
   import { isMac, isWindows } from './lib/platform';
@@ -16,26 +16,29 @@
   import * as actions from './lib/repo/actions';
   import FormDialog from './lib/ui/FormDialog.svelte';
   import RebaseDialog from './lib/rebase/RebaseDialog.svelte';
+  import QuickLaunch from './lib/quick/QuickLaunch.svelte';
   import SignInDialog from './lib/accounts/SignInDialog.svelte';
   import { createPullRequest } from './lib/pulls/actions';
   import type { SelectCommit } from './lib/tools/windows';
   import CloneDialog from './lib/manager/CloneDialog.svelte';
   import ManagerSidebar from './lib/manager/ManagerSidebar.svelte';
   import Welcome from './lib/manager/Welcome.svelte';
+  import RepoSummaryView from './lib/manager/RepoSummaryView.svelte';
   import RepoSidebar from './lib/repo/RepoSidebar.svelte';
   import RepoView from './lib/repo/RepoView.svelte';
-  import SettingsDialog from './lib/settings/SettingsDialog.svelte';
+  import { openPreferences } from './lib/settings/window';
+  import { followOtherWindows } from './lib/windowSync';
   import { settings } from './lib/settings.svelte';
   import { tabs } from './lib/tabs.svelte';
-  import { applyTheme, systemQuery } from './lib/theme';
+  import { applyFontSize, applyTheme, systemQuery } from './lib/theme';
   import { panes, setPane } from './lib/ui/panes.svelte';
   import Splitter from './lib/ui/Splitter.svelte';
   import { workspace } from './lib/workspace.svelte';
 
   let sidebarVisible = $state(true);
-  let settingsOpen = $state(false);
   let cloneOpen = $state(false);
   let stashOpen = $state(false);
+  let quickOpen = $state(false);
   let systemDark = $state(false);
   let gitProblem = $state<string | null>(null);
 
@@ -56,7 +59,8 @@
       repo.view = 'commits';
       repo.searchFocus++;
     },
-    settings: () => (settingsOpen = true),
+    settings: () => void openPreferences().catch((e) => (workspace.message = `Could not open Preferences: ${e}`)),
+    'quick-launch': () => (quickOpen = true),
     // Repository menu: only with an open repository and nothing else running.
     fetch: () => withRepo(actions.fetchDialog),
     pull: () => withRepo(actions.pullDialog),
@@ -72,12 +76,29 @@
     if (repo && !repo.busy) void f(repo);
   }
 
+  // Automatic fetch (Preferences > General): every open repository that isn't busy, in
+  // the background, using signed-in accounts and never asking for a password.
+  $effect(() => {
+    const minutes = settings.current.general?.auto_fetch_minutes ?? 0;
+    if (!minutes) return;
+    const timer = setInterval(() => {
+      for (const r of tabs.repos) {
+        if (r.busy) continue;
+        void ipc
+          .repoFetchQuietly(r.id)
+          .then(() => r.refresh({ refs: true, files: false }))
+          .catch(() => {});
+      }
+    }, minutes * 60_000);
+    return () => clearInterval(timer);
+  });
+
   /** Windows and Linux: the menus of the macOS menu bar, from the title bar's button. */
   function appMenu(at: { x: number; y: number }) {
     const entries: MenuEntry[] = MENUS.map((g) => ({
       label: g.label,
       items: g.items.map((c): MenuEntry =>
-        c ? { label: c.label, accelerator: c.accelerator, action: () => runCommand(handlers, c.id) } : 'separator',
+        c ? { label: c.label, accelerator: acceleratorOf(c.id), action: () => runCommand(handlers, c.id) } : 'separator',
       ),
     }));
     entries.push('separator', { label: isWindows ? 'Exit' : 'Quit', action: () => void getCurrentWindow().close() });
@@ -125,6 +146,7 @@
   }
 
   $effect(() => applyTheme(settings.current.appearance.theme, systemDark));
+  $effect(() => applyFontSize(settings.current.appearance.font_size));
 
   onMount(() => {
     void settings.load().catch((e) => (settings.warning = `Could not load settings: ${e}`));
@@ -140,7 +162,9 @@
     const unlistenRepo = listen<RepoChanged>('repo-changed', (e) => workspace.onRepoChanged(e.payload));
     // Blame and history windows ask to show a commit here.
     const unlistenSelect = listen<SelectCommit>('select-commit', (e) => void showCommit(e.payload));
+    const stopSync = followOtherWindows();
     return () => {
+      stopSync();
       query.removeEventListener('change', onSystem);
       void unlistenMenu.then((f) => f());
       void unlistenRepo.then((f) => f());
@@ -156,7 +180,7 @@
   <Toolbar
     {repo}
     onQuickLaunch={() => runCommand(handlers, 'quick-launch')}
-    onSettings={() => (settingsOpen = true)}
+    onSettings={() => runCommand(handlers, 'settings')}
     onStash={() => (stashOpen = true)}
   />
   {#if settings.warning || gitProblem || workspace.message}
@@ -187,17 +211,21 @@
       {#if repo}
         {#key repo}<RepoView {repo} />{/key}
       {:else}
-        <Welcome onclone={() => (cloneOpen = true)} />
+        {#if workspace.selected}
+          {#key workspace.selected}<RepoSummaryView path={workspace.selected} />{/key}
+        {:else}
+          <Welcome onclone={() => (cloneOpen = true)} />
+        {/if}
       {/if}
     </main>
   </div>
 </div>
 
-<SettingsDialog bind:open={settingsOpen} />
 <CloneDialog bind:open={cloneOpen} />
 <StashDialog bind:open={stashOpen} {repo} />
 <FormDialog />
 <RebaseDialog />
+<QuickLaunch bind:open={quickOpen} {repo} onrun={(id) => runCommand(handlers, id)} />
 <SignInDialog />
 <CredentialDialog />
 

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -13,18 +14,31 @@ pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
 #[serde(default)]
 pub struct Settings {
     pub schema_version: u32,
+    pub general: GeneralSettings,
     pub appearance: AppearanceSettings,
     pub git: GitSettings,
     pub tools: ToolsSettings,
+    /// Shortcuts changed from the defaults: command id → accelerator (`CmdOrCtrl+Shift+O`),
+    /// or empty for none.
+    pub shortcuts: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeneralSettings {
+    /// Fetch open repositories in the background every this many minutes; 0 is off.
+    pub auto_fetch_minutes: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             schema_version: SETTINGS_SCHEMA_VERSION,
+            general: GeneralSettings::default(),
             appearance: AppearanceSettings::default(),
             git: GitSettings::default(),
             tools: ToolsSettings::default(),
+            shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -96,6 +110,10 @@ impl Settings {
         {
             self.git.executable = None;
         }
+        self.general.auto_fetch_minutes = self.general.auto_fetch_minutes.min(24 * 60);
+        self.shortcuts.retain(|id, accel| {
+            !id.is_empty() && accel.len() < 64 && !accel.chars().any(char::is_control)
+        });
         self.schema_version = SETTINGS_SCHEMA_VERSION;
         self
     }

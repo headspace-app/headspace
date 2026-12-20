@@ -5,7 +5,7 @@
   import { CircleCheck, CircleDashed, CircleMinus, CircleX, ExternalLink, GitBranch } from '@lucide/svelte';
   import { writeText } from '../clipboard';
   import DiffView from '../diff/DiffView.svelte';
-  import { repoFindCommit, type CheckState, type FileStatus, type HostedRemote, type PullFile, type PullView } from '../ipc';
+  import { markdownRender, repoFindCommit, type CheckState, type FileStatus, type HostedRemote, type PullFile, type PullView } from '../ipc';
   import { relativeTime, shortSha } from '../format';
   import type { RepoTab } from '../repo/repo.svelte';
   import { panes, setPane } from '../ui/panes.svelte';
@@ -14,6 +14,7 @@
   import StatusBadge from '../ui/StatusBadge.svelte';
   import { checkoutPullRequest, openOnGitHub } from './actions';
   import Linked from './Linked.svelte';
+  import Markdown from '../ui/Markdown.svelte';
   import PullIcon from './PullIcon.svelte';
   import { checksSummary, reviewSummary } from './pulls';
   import type { PullsState } from './state.svelte';
@@ -25,6 +26,19 @@
   const reviews = $derived(reviewSummary(view.reviews));
   const sameRepo = $derived(d.headRepo?.toLowerCase() === `${remote.repo.owner}/${remote.repo.name}`.toLowerCase());
   const file = $derived(view.files.find((f) => f.path === pulls.file) ?? null);
+  /** The description as Markdown (plain text until it is rendered, or if that fails). */
+  let bodyHtml = $state<string | null>(null);
+  $effect(() => {
+    const text = d.body.trim();
+    let stale = false;
+    bodyHtml = null;
+    if (text)
+      markdownRender(text, `${remote.webUrl}/blob/${d.headSha}`)
+        .then((h) => !stale && (bodyHtml = h))
+        .catch(() => {});
+    return () => (stale = true);
+  });
+
   /** The commit is in this repository (fetched): it can be shown in the commit list. */
   let local = $state<Set<string>>(new Set());
 
@@ -100,7 +114,7 @@
       <section>
         <h3>Description</h3>
         {#if d.body.trim()}
-          <div class="body selectable"><Linked text={d.body.trim()} webUrl={remote.webUrl} /></div>
+          {#if bodyHtml !== null}<Markdown html={bodyHtml} />{:else}<div class="body selectable"><Linked text={d.body.trim()} webUrl={remote.webUrl} /></div>{/if}
         {:else}
           <p class="muted">No description.</p>
         {/if}

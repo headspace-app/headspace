@@ -14,9 +14,10 @@ use std::path::PathBuf;
 pub use accounts::{Account, Accounts, Provider};
 pub use atomic::write_atomic;
 pub use settings::{
-    AppearanceSettings, GitSettings, LoadedSettings, SETTINGS_SCHEMA_VERSION, Settings, Theme,
+    AppearanceSettings, GeneralSettings, GitSettings, LoadedSettings, SETTINGS_SCHEMA_VERSION,
+    Settings, Theme,
 };
-pub use state::{AppState, MAX_RECENT, STATE_VERSION};
+pub use state::{AppState, Folder, Library, LibraryRepo, MAX_RECENT, STATE_VERSION};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {

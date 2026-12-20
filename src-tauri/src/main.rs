@@ -6,6 +6,8 @@ mod askpass;
 mod commands;
 mod config;
 mod history;
+mod manager;
+mod markdown;
 #[cfg(target_os = "macos")]
 mod menu;
 mod ops;
@@ -69,10 +71,20 @@ fn main() {
             ));
             Ok(())
         })
-        // Diff windows belong to the main window: closing it quits the app.
+        // Diff, tool and Preferences windows belong to the main window: closing it quits the app.
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+            if !matches!(event, tauri::WindowEvent::Destroyed) {
+                return;
+            }
+            if window.label() == "main" {
                 window.app_handle().exit(0);
+            }
+            // Closed while recording a shortcut: the menu bar gets its shortcuts back.
+            #[cfg(target_os = "macos")]
+            if window.label() == "preferences" {
+                if let Ok(menu) = menu::build(window.app_handle()) {
+                    let _ = window.app_handle().set_menu(menu);
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -96,6 +108,15 @@ fn main() {
             state::state_get,
             state::state_save_tabs,
             state::recent_remove,
+            state::library_save,
+            manager::repo_summary,
+            manager::repo_statistics,
+            manager::repos_scan,
+            manager::repo_init,
+            manager::git_identity,
+            manager::git_set_identity,
+            markdown::markdown_render,
+            config::menu_shortcuts,
             repo::repo_open,
             repo::repo_close,
             repo::repo_info,
@@ -139,6 +160,7 @@ fn main() {
             working::repo_reveal,
             askpass::askpass_answer,
             ops::repo_fetch,
+            ops::repo_fetch_quietly,
             ops::repo_pull,
             ops::repo_push,
             ops::repo_push_refs,

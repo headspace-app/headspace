@@ -14,6 +14,7 @@ mod inspect;
 mod ops;
 mod refs;
 mod rewrite;
+mod summary;
 mod tree;
 mod working;
 
@@ -30,6 +31,7 @@ pub use refs::{
     BranchRef, LastCommit, Refs, RemoteBranch, RemoteRefs, Stash, Submodule, Tag, Worktree,
 };
 pub use rewrite::{PlanCommit, RebaseAction, RebasePlan, RebaseStep, ResetMode};
+pub use summary::{FileType, MONTHS, Statistics, Summary, find_repositories};
 pub use tree::{Blob, BlobContent};
 pub use working::{LineAction, LineRef, Side, StatusFile, WorkingStatus};
 

@@ -2,6 +2,10 @@
 // (src-tauri/src/menu.rs emits `menu` events with these ids); on Windows and Linux the same
 // list fills the title bar's menu button and its shortcuts are matched in the UI.
 import { matchesAccelerator } from './accelerator';
+import { settings } from './settings.svelte';
+
+/** Command id → accelerator, '' for none: the user's changes to the defaults. */
+export type Shortcuts = Record<string, string>;
 
 export type CommandHandlers = Record<string, () => void>;
 
@@ -27,7 +31,7 @@ export const MENUS: CommandGroup[] = [
       { id: 'clone-repository', label: 'Clone Repository…', accelerator: 'CmdOrCtrl+Shift+N' },
       { id: 'close-tab', label: 'Close Tab', accelerator: 'CmdOrCtrl+W' },
       null,
-      { id: 'settings', label: 'Settings…', accelerator: 'CmdOrCtrl+,' },
+      { id: 'settings', label: 'Preferences…', accelerator: 'CmdOrCtrl+,' },
     ],
   },
   {
@@ -58,14 +62,39 @@ export const MENUS: CommandGroup[] = [
 
 export const COMMANDS: Command[] = MENUS.flatMap((g) => g.items.filter((c): c is Command => c !== null));
 
-/** The accelerator of a command, for tooltips. */
-export function acceleratorOf(id: string): string | undefined {
+/** A command's shortcut: the user's (set in Preferences), else the default. */
+export function acceleratorOf(id: string, shortcuts: Shortcuts = settings.current.shortcuts ?? {}): string | undefined {
+  if (id in shortcuts) return shortcuts[id] || undefined;
   return COMMANDS.find((c) => c.id === id)?.accelerator;
 }
 
 /** The command a key press triggers (Windows and Linux). */
-export function commandForKey(e: Parameters<typeof matchesAccelerator>[1], mac?: boolean): Command | undefined {
-  return COMMANDS.find((c) => matchesAccelerator(c.accelerator, e, mac));
+export function commandForKey(
+  e: Parameters<typeof matchesAccelerator>[1],
+  mac?: boolean,
+  shortcuts: Shortcuts = settings.current.shortcuts ?? {},
+): Command | undefined {
+  return COMMANDS.find((c) => matchesAccelerator(acceleratorOf(c.id, shortcuts), e, mac));
+}
+
+/** Another command that already has `accel`. */
+export function shortcutConflict(id: string, accel: string, shortcuts: Shortcuts): Command | undefined {
+  const norm = (a: string) => a.toLowerCase().split('+').sort().join('+');
+  return COMMANDS.find((c) => c.id !== id && acceleratorOf(c.id, shortcuts) !== undefined && norm(acceleratorOf(c.id, shortcuts)!) === norm(accel));
+}
+
+/** Give `id` the shortcut `accel` (undefined: back to the default; '' none), taking it away
+ *  from a command that had it. Only differences from the defaults are kept. */
+export function setShortcut(shortcuts: Shortcuts, id: string, accel: string | undefined): Shortcuts {
+  const next = { ...shortcuts };
+  const taken = accel ? shortcutConflict(id, accel, next) : undefined;
+  if (taken) next[taken.id] = '';
+  const def = COMMANDS.find((c) => c.id === id)?.accelerator ?? '';
+  if (accel === undefined || accel === def) delete next[id];
+  else next[id] = accel;
+  // A command whose shortcut was taken but is back to its default doesn't need an entry.
+  for (const c of COMMANDS) if (next[c.id] === (c.accelerator ?? '') && c.id !== id) delete next[c.id];
+  return next;
 }
 
 /** Run the handler for `id`; returns false for ids that have no action yet. */

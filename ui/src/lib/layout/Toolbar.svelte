@@ -124,7 +124,7 @@
     {@render action(Plus, 'Branch', { onclick: run((r) => actions.newBranch(r)), title: 'New branch' })}
     {@render action(Archive, 'Stash', { onclick: onStash, title: 'Stash local changes' })}
     {@render action(ArrowDownUp, 'Sync', { onclick: run(actions.sync), title: 'Pull from the upstream, then push' })}
-    {@render action(SquareTerminal, 'Terminal', { onclick: run(actions.openTerminal), title: 'Open in the terminal app from Settings' })}
+    {@render action(SquareTerminal, 'Terminal', { onclick: run(actions.openTerminal), title: 'Open in the terminal app from Preferences' })}
   </div>
 
   <div class="spacer" data-tauri-drag-region>
@@ -158,7 +158,7 @@
   </label>
 
   <button class="icon" onclick={onQuickLaunch} title={withShortcut('Quick Launch', acceleratorOf('quick-launch'))}><Command size={16} strokeWidth={1.7} /></button>
-  <button class="icon" onclick={onSettings} title={withShortcut('Settings', acceleratorOf('settings'))}><Settings size={16} strokeWidth={1.7} /></button>
+  <button class="icon" onclick={onSettings} title={withShortcut('Preferences', acceleratorOf('settings'))}><Settings size={16} strokeWidth={1.7} /></button>
 </header>
 
 <style>
