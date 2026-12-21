@@ -5,7 +5,8 @@
   //
   // For working-copy diffs with `actions`, hunks get Stage/Unstage/Discard buttons and lines
   // can be selected by clicking or dragging over their line numbers (Shift extends).
-  import { ChevronsDownUp, ChevronsUpDown, Columns2, File, Maximize2, ScrollText, Space, TextWrap } from '@lucide/svelte';
+  import { ChevronsDownUp, ChevronsUpDown, Columns2, File, HardDrive, Maximize2, ScrollText, Space, TextWrap } from '@lucide/svelte';
+  import { fileSize } from '../format';
   import { SvelteSet } from 'svelte/reactivity';
   import type { DiffLine, FileDiff, Hunk, LineAction, LineRef } from '../ipc';
   import Code from './Code.svelte';
@@ -33,6 +34,8 @@
   let diff = $state<FileDiff | null>(null);
   let error = $state<string | null>(null);
   let force = $state(false);
+  /** Show an LFS pointer file's text instead of the card about its large file. */
+  let showPointer = $state(false);
   let body = $state<HTMLDivElement>();
   let busy = $state(false);
 
@@ -51,10 +54,11 @@
     return () => (stale = true);
   });
 
-  // A new file starts with the default size limit again.
+  // A new file starts with the default size limit (and the LFS card) again.
   $effect(() => {
     void file.path;
     force = false;
+    showPointer = false;
   });
 
   const split = $derived(diff ? splitRows(diff.hunks) : []);
@@ -244,6 +248,27 @@
         <p class="note error">{error}</p>
       {:else if !diff}
         <p class="note">Loading…</p>
+      {:else if diff.lfs && !showPointer}
+        {@const lfs = diff.lfs}
+        <div class="lfs">
+          <HardDrive size={20} strokeWidth={1.5} />
+          <div>
+            <p class="lfs-title">Stored with Git LFS</p>
+            <p>
+              {#if lfs.old && lfs.new}
+                {fileSize(lfs.old.size)} → {fileSize(lfs.new.size)}{#if lfs.old.oid === lfs.new.oid} (same content){/if}
+              {:else if lfs.new}
+                {fileSize(lfs.new.size)}{#if !lfs.old && file.status !== 'added' && file.status !== 'untracked'} (moved into Git LFS){/if}
+              {:else if lfs.old}
+                Was {fileSize(lfs.old.size)} in Git LFS
+              {/if}
+            </p>
+            <p class="lfs-oid">
+              {#if lfs.old}<span title="Old object">{lfs.old.oid.slice(0, 12)}</span>{/if}{#if lfs.old && lfs.new} → {/if}{#if lfs.new}<span title="New object">{lfs.new.oid.slice(0, 12)}</span>{/if}
+            </p>
+            <button class="btn small" onclick={() => (showPointer = true)}>Show Pointer File</button>
+          </div>
+        </div>
       {:else if diff.image}
         <ImageDiff {target} {file} />
       {:else if diff.binary}
@@ -482,6 +507,28 @@
   }
   .note.error {
     color: var(--danger);
+  }
+  .lfs {
+    display: flex;
+    gap: 12px;
+    margin: 24px auto;
+    max-width: 420px;
+    padding: 14px 16px;
+    font-family: var(--font-ui);
+    color: var(--fg-muted);
+    background: var(--bg-chip);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .lfs p {
+    margin: 0 0 6px;
+  }
+  .lfs .lfs-title {
+    font-weight: 600;
+    color: var(--fg);
+  }
+  .lfs-oid {
+    font: 11.5px var(--font-mono);
   }
   .overview {
     position: relative;

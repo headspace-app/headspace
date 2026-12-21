@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/headspace-app/headspace/releases/latest/download/latest.json"]
+    }
+  }
+}

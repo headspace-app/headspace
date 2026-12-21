@@ -26,6 +26,10 @@ export class RepoTab {
   readonly id: RepoId;
   info = $state<RepoInfo>()!;
   refs = $state<Refs | null>(null);
+  /** Git flow settings; null until git flow is set up here. */
+  flow = $state<ipc.FlowConfig | null>(null);
+  /** Git LFS: installed version and tracked patterns (read on open and after changes). */
+  lfs = $state<ipc.LfsInfo | null>(null);
   changeCount = $state(0);
   /** Rows in the commit list. */
   count = $state(0);
@@ -85,7 +89,7 @@ export class RepoTab {
   }
 
   async load() {
-    await Promise.all([this.loadRefs(), this.loadStatus(), this.loadOperation(), this.loadHistory(false)]);
+    await Promise.all([this.loadRefs(), this.loadStatus(), this.loadOperation(), this.loadHistory(false), this.loadLfs()]);
     if (this.selectedIndex === null && this.count > 0) await this.selectHead();
   }
 
@@ -95,7 +99,12 @@ export class RepoTab {
     } catch (e) {
       this.error = `Could not read branches: ${e}`;
     }
+    this.flow = await ipc.repoFlowConfig(this.id).catch(() => null);
     await this.loadHosted();
+  }
+
+  async loadLfs() {
+    this.lfs = this.info.bare ? null : await ipc.repoLfsInfo(this.id).catch(() => null);
   }
 
   /** Which remotes are on GitHub, and the accounts for them (again after signing in). */

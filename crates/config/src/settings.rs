@@ -23,11 +23,22 @@ pub struct Settings {
     pub shortcuts: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralSettings {
     /// Fetch open repositories in the background every this many minutes; 0 is off.
     pub auto_fetch_minutes: u32,
+    /// Look for a new version once a day (release builds only).
+    pub check_updates: bool,
+}
+
+impl Default for GeneralSettings {
+    fn default() -> Self {
+        Self {
+            auto_fetch_minutes: 0,
+            check_updates: true,
+        }
+    }
 }
 
 impl Default for Settings {

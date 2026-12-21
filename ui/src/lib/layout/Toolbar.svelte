@@ -1,5 +1,6 @@
 <script lang="ts">
   import { withShortcut } from '../accelerator';
+  import { updates } from '../updates.svelte';
   import { acceleratorOf } from '../commands';
   // Main toolbar, one row: branch switcher, git actions, progress, search, settings.
   // Everything repository-related is disabled on a Repository Manager tab and while a git
@@ -10,6 +11,7 @@
     ArrowDownUp,
     ArrowUp,
     ChevronsUpDown,
+    CircleArrowDown,
     Command,
     Database,
     GitBranch,
@@ -157,6 +159,12 @@
     {/if}
   </label>
 
+  {#if updates.status === 'available' || updates.status === 'ready'}
+    <button class="update" onclick={() => (updates.dialogOpen = true)} title="Headspace {updates.version} is available">
+      <CircleArrowDown size={14} strokeWidth={1.8} />
+      <span>{updates.status === 'ready' ? 'Restart to Update' : 'Update'}</span>
+    </button>
+  {/if}
   <button class="icon" onclick={onQuickLaunch} title={withShortcut('Quick Launch', acceleratorOf('quick-launch'))}><Command size={16} strokeWidth={1.7} /></button>
   <button class="icon" onclick={onSettings} title={withShortcut('Preferences', acceleratorOf('settings'))}><Settings size={16} strokeWidth={1.7} /></button>
 </header>
@@ -381,6 +389,24 @@
     background: none;
     border: none;
     border-radius: 6px;
+  }
+  .update {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+    background: var(--accent);
+    border: none;
+    border-radius: 13px;
+  }
+  .update:hover {
+    background: var(--accent-hover);
   }
   .icon:hover {
     color: var(--fg);

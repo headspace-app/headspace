@@ -30,17 +30,30 @@ pub async fn blocking<T: Send + 'static>(
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     pub name: String,
     pub version: String,
+    /// This build knows where to look for updates: release builds made by the Release
+    /// workflow, which adds the address. Development builds never check.
+    pub updates_configured: bool,
 }
 
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle) -> AppInfo {
     let pkg = app.package_info();
+    let updates_configured = app
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|u| u.get("endpoints"))
+        .and_then(|e| e.as_array())
+        .is_some_and(|e| !e.is_empty());
     AppInfo {
         name: pkg.name.clone(),
         version: pkg.version.to_string(),
+        updates_configured,
     }
 }
 

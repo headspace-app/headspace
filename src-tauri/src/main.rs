@@ -6,6 +6,7 @@ mod askpass;
 mod commands;
 mod config;
 mod history;
+mod linked;
 mod manager;
 mod markdown;
 #[cfg(target_os = "macos")]
@@ -51,6 +52,8 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(config::AppConfig::load())
         .manage(state::StateStore::load())
         .manage(repo::Repos::default())
@@ -117,6 +120,23 @@ fn main() {
             manager::git_set_identity,
             markdown::markdown_render,
             config::menu_shortcuts,
+            linked::repo_submodule_update,
+            linked::repo_submodule_add,
+            linked::repo_submodule_sync,
+            linked::repo_submodule_remove,
+            linked::repo_worktree_folder,
+            linked::repo_worktree_add,
+            linked::repo_worktree_remove,
+            linked::repo_worktree_prune,
+            linked::repo_worktree_lock,
+            linked::repo_lfs_info,
+            linked::repo_lfs_install,
+            linked::repo_lfs_pull,
+            linked::repo_lfs_track,
+            linked::repo_flow_config,
+            linked::repo_flow_init,
+            linked::repo_flow_start,
+            linked::repo_flow_finish,
             repo::repo_open,
             repo::repo_close,
             repo::repo_info,

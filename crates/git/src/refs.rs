@@ -80,7 +80,23 @@ pub struct Stash {
 #[serde(rename_all = "camelCase")]
 pub struct Submodule {
     pub name: String,
+    /// Relative to the repository's working directory.
     pub path: String,
+    pub url: Option<String>,
+    pub state: SubmoduleState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubmoduleState {
+    /// Not cloned yet (`git submodule update --init` does it).
+    Uninitialized,
+    /// Checked out at the commit the repository records.
+    Clean,
+    /// Checked out at another commit than the recorded one.
+    NewCommits,
+    /// Has changes of its own (modified or untracked files).
+    Dirty,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -88,6 +104,11 @@ pub struct Submodule {
 pub struct Worktree {
     pub name: String,
     pub path: String,
+    /// Checked-out branch; `None` when detached.
+    pub branch: Option<String>,
+    pub locked: bool,
+    /// Its folder is gone (`git worktree prune` removes it from the list).
+    pub missing: bool,
 }
 
 impl Repository {
@@ -267,13 +288,38 @@ impl Repository {
     }
 
     fn submodules(&self) -> Result<Vec<Submodule>> {
+        use git2::{SubmoduleIgnore, SubmoduleStatus as S};
         Ok(self
             .repo
             .submodules()?
             .iter()
-            .map(|s| Submodule {
-                name: s.name().unwrap_or_default().to_owned(),
-                path: s.path().to_string_lossy().into_owned(),
+            .filter_map(|s| {
+                let name = s.name().unwrap_or_default().to_owned();
+                let status = self
+                    .repo
+                    .submodule_status(&name, SubmoduleIgnore::None)
+                    .unwrap_or(S::empty());
+                // Removed (staged, not committed yet): only the last commit still has it.
+                if !status.is_empty() && !status.contains(S::IN_INDEX) {
+                    return None;
+                }
+                let state = if status.contains(S::WD_UNINITIALIZED) || !status.contains(S::IN_WD) {
+                    SubmoduleState::Uninitialized
+                } else if status
+                    .intersects(S::WD_INDEX_MODIFIED | S::WD_WD_MODIFIED | S::WD_UNTRACKED)
+                {
+                    SubmoduleState::Dirty
+                } else if status.contains(S::WD_MODIFIED) {
+                    SubmoduleState::NewCommits
+                } else {
+                    SubmoduleState::Clean
+                };
+                Some(Submodule {
+                    name,
+                    path: s.path().to_string_lossy().into_owned(),
+                    url: s.url().ok().flatten().map(str::to_owned),
+                    state,
+                })
             })
             .collect())
     }
@@ -287,9 +333,23 @@ impl Repository {
             .filter_map(|n| n.ok().flatten())
         {
             if let Ok(w) = self.repo.find_worktree(name) {
+                let missing = w.validate().is_err();
+                let branch = if missing {
+                    None
+                } else {
+                    git2::Repository::open_from_worktree(&w).ok().and_then(|r| {
+                        let head = r.head().ok()?;
+                        head.is_branch()
+                            .then(|| head.shorthand().ok().map(str::to_owned))
+                            .flatten()
+                    })
+                };
                 out.push(Worktree {
                     name: name.to_owned(),
                     path: w.path().to_string_lossy().into_owned(),
+                    branch,
+                    locked: matches!(w.is_locked(), Ok(git2::WorktreeLockStatus::Locked(_))),
+                    missing,
                 });
             }
         }

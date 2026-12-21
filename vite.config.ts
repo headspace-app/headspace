@@ -7,7 +7,7 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig({
   root: 'ui',
   plugins: [svelte()],
-  test: { css: true },
+  test: { css: true, include: ['**/*.test.ts', '../scripts/**/*.test.ts'] },
   // Tauri expects a fixed port and prints its own (Rust) errors.
   clearScreen: false,
   server: {

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Repository sidebar: the working copy's changes, local branches, Remotes (each remote
-  // collapsible, with its branches), tags, stashes, submodules and worktrees. Clicking a ref
+  // collapsible, with its branches), tags, stashes, submodules, worktrees and Git LFS
+  // patterns. Clicking a ref
   // selects its commit in the list. The toolbar search filters the refs.
   import {
     Archive,
@@ -13,9 +14,12 @@
     FolderOpen,
     GitBranch,
     Cloud,
+    Ellipsis,
+    HardDrive,
     Layers,
     Package,
     Tag,
+    Workflow,
   } from '@lucide/svelte';
   import type { Component, Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
@@ -23,8 +27,8 @@
   import { confirmDanger } from '../ui/confirm';
   import { popup } from '../ui/menu';
   import { buildTree, type TreeNode } from '../tree';
-  import { workspace } from '../workspace.svelte';
   import * as actions from './actions';
+  import * as linked from './linked';
   import type { RepoTab } from './repo.svelte';
 
   let { repo }: { repo: RepoTab } = $props();
@@ -45,7 +49,15 @@
   const tags = $derived((repo.refs?.tags ?? []).filter((t) => match(t.name)));
   const stashes = $derived((repo.refs?.stashes ?? []).filter((s) => match(s.message)));
   const submodules = $derived((repo.refs?.submodules ?? []).filter((s) => match(s.name)));
-  const worktrees = $derived((repo.refs?.worktrees ?? []).filter((w) => match(w.name)));
+  const worktrees = $derived((repo.refs?.worktrees ?? []).filter((w) => match(`${w.name} ${w.branch ?? ''}`)));
+  const lfsPatterns = $derived((repo.lfs?.patterns ?? []).filter(match));
+  const bare = $derived(repo.info.bare);
+
+  /** Open a menu under a section header's button. */
+  function menuAt(e: MouseEvent, open: (at: { x: number; y: number }) => void) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    open({ x: r.left, y: r.bottom + 4 });
+  }
 
   const selectedOid = $derived(repo.view === 'commits' ? repo.selectedOid : null);
 
@@ -69,10 +81,6 @@
         },
       },
     ]);
-  }
-
-  function joinPath(base: string, rel: string) {
-    return rel.startsWith('/') ? rel : `${base.replace(/\/$/, '')}/${rel}`;
   }
 
   function counts(b: BranchRef): string {
@@ -176,6 +184,9 @@
     {#if branches.length}{@render branchNodes(branches, 0)}{:else}<div class="none">{q ? 'No matches' : 'No branches yet'}</div>{/if}
   {/snippet}
   {#snippet newBranch()}
+    <button class="head-action" title={repo.flow ? 'Git Flow' : 'Set Up Git Flow'} disabled={repo.busy || repo.info.head.unborn} onclick={(e) => menuAt(e, (at) => linked.flowMenu(repo, at))}
+      ><Workflow size={14} strokeWidth={1.7} /></button
+    >
     <button class="head-action" title="New Branch" disabled={repo.busy || repo.info.head.unborn} onclick={() => actions.newBranch(repo)}
       ><CirclePlus size={14} strokeWidth={1.7} /></button
     >
@@ -229,25 +240,52 @@
     {@render section('stashes', 'Stashes', stashes.length, stashBody)}
   {/if}
 
-  {#if submodules.length}
-    {#snippet subBody()}
-      {#each submodules as s (s.path)}
-        {@render item(0, Package, s.name, null, {
-          title: `Open ${s.path}`,
-          onclick: () => void workspace.openRepository(joinPath(repo.info.path, s.path)),
-        })}
-      {/each}
-    {/snippet}
-    {@render section('submodules', 'Submodules', submodules.length, subBody)}
-  {/if}
+  {#snippet subBody()}
+    {#each submodules as s (s.path)}
+      {@render item(0, Package, s.name, null, {
+        hint: linked.SUBMODULE_HINTS[s.state],
+        title: `${s.path}: ${linked.SUBMODULE_TITLES[s.state]}. Double-click to open.`,
+        ondblclick: () => void linked.openSubmodule(repo, s),
+        onclick: () => {},
+        oncontext: () => linked.submoduleMenu(repo, s),
+      })}
+    {:else}
+      {#if q}<div class="none">No matches</div>{:else}{@render item(0, CirclePlus, 'Add Submodule…', null, { onclick: () => void linked.addSubmodule(repo) })}{/if}
+    {/each}
+  {/snippet}
+  {#snippet subActions()}
+    <button class="head-action" title="Add Submodule" disabled={repo.busy || bare} onclick={() => linked.addSubmodule(repo)}><CirclePlus size={14} strokeWidth={1.7} /></button>
+  {/snippet}
+  {#if !bare}{@render section('submodules', 'Submodules', submodules.length, subBody, subActions)}{/if}
 
-  {#if worktrees.length}
-    {#snippet wtBody()}
-      {#each worktrees as w (w.path)}
-        {@render item(0, Layers, w.name, null, { title: `Open ${w.path}`, onclick: () => void workspace.openRepository(w.path) })}
+  {#snippet wtBody()}
+    {#each worktrees as w (w.path)}
+      {@render item(0, Layers, w.name, null, {
+        hint: w.missing ? 'missing' : [w.branch ?? 'detached', w.locked ? 'locked' : ''].filter(Boolean).join(' · '),
+        title: `${w.path}${w.missing ? ' (folder missing)' : ''}. Double-click to open.`,
+        ondblclick: () => void linked.openWorktree(repo, w),
+        onclick: () => {},
+        oncontext: () => linked.worktreeMenu(repo, w),
+      })}
+    {:else}
+      {#if q}<div class="none">No matches</div>{:else}{@render item(0, CirclePlus, 'Add Worktree…', null, { onclick: () => void linked.addWorktree(repo) })}{/if}
+    {/each}
+  {/snippet}
+  {#snippet wtActions()}
+    <button class="head-action" title="Add Worktree" disabled={repo.busy || repo.info.head.unborn} onclick={() => linked.addWorktree(repo)}><CirclePlus size={14} strokeWidth={1.7} /></button>
+  {/snippet}
+  {@render section('worktrees', 'Worktrees', worktrees.length, wtBody, wtActions)}
+
+  {#if lfsPatterns.length}
+    {#snippet lfsBody()}
+      {#each lfsPatterns as p (p)}
+        {@render item(0, HardDrive, p, null, { title: `${p}: stored with Git LFS`, onclick: () => {}, oncontext: () => linked.lfsPatternMenu(repo, p) })}
       {/each}
     {/snippet}
-    {@render section('worktrees', 'Worktrees', worktrees.length, wtBody)}
+    {#snippet lfsActions()}
+      <button class="head-action" title="Git LFS" disabled={repo.busy} onclick={(e) => menuAt(e, (at) => linked.lfsMenu(repo, at))}><Ellipsis size={14} strokeWidth={1.7} /></button>
+    {/snippet}
+    {@render section('lfs', 'Git LFS', lfsPatterns.length, lfsBody, lfsActions)}
   {/if}
 </div>
 

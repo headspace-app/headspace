@@ -9,8 +9,11 @@
 pub mod cli;
 mod commit;
 mod diff;
+mod flow;
 mod history;
 mod inspect;
+mod lfs;
+mod linked;
 mod ops;
 mod refs;
 mod rewrite;
@@ -23,12 +26,16 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 pub use commit::{CommitDetails, FileChange, FileStatus, Signature};
-pub use diff::{DiffLine, DiffOptions, FileDiff, Hunk, LineKind, word_ranges};
+pub use diff::{DiffLine, DiffOptions, FileDiff, Hunk, LfsChange, LineKind, word_ranges};
+pub use flow::{FlowConfig, FlowKind, FlowOutcome};
 pub use history::{CommitSummary, Contributor, History, RefLabel, RefLabelKind, WEEKS};
 pub use inspect::{Blame, BlameCommit, BlameLine, FileRevision};
+pub use lfs::{LfsInfo, LfsPointer, lfs_pointer};
+pub use linked::{WorktreeCheckout, worktree_folder};
 pub use ops::{ConflictSides, MergeMode, Operation, Progress, PullMode, PushOptions, SideChange};
 pub use refs::{
-    BranchRef, LastCommit, Refs, RemoteBranch, RemoteRefs, Stash, Submodule, Tag, Worktree,
+    BranchRef, LastCommit, Refs, RemoteBranch, RemoteRefs, Stash, Submodule, SubmoduleState, Tag,
+    Worktree,
 };
 pub use rewrite::{PlanCommit, RebaseAction, RebasePlan, RebaseStep, ResetMode};
 pub use summary::{FileType, MONTHS, Statistics, Summary, find_repositories};

@@ -8,6 +8,7 @@ import { form, type Field } from '../ui/form.svelte';
 import { popup, type MenuEntry } from '../ui/menu';
 import { createPullRequest, githubRemotes, openOnGitHub } from '../pulls/actions';
 import { cherryPick, interactiveRebase, reset, revert, type CommitRef } from './history';
+import { addWorktree, flowBranchEntries } from './linked';
 import { blockedByLocalChanges, refNameProblem, splitRemoteBranch } from './refs';
 import type { RepoTab } from './repo.svelte';
 
@@ -458,7 +459,11 @@ export function branchMenu(repo: RepoTab, b: BranchRef) {
     { label: 'Set Upstream…', enabled: idle, action: () => void setUpstream(repo, b) },
     ...(githubRemotes(repo).length ? [{ label: 'Create Pull Request…', enabled: idle, action: () => void createPullRequest(repo, b.name) }] : []),
     'separator',
+    ...flowBranchEntries(repo, b),
     { label: `New Branch from “${b.name}”…`, enabled: idle, action: () => void newBranch(repo, { rev: b.name, label: b.name }) },
+    ...(!b.isHead && !repo.refs?.worktrees.some((w) => w.branch === b.name)
+      ? [{ label: `Check Out “${b.name}” in New Worktree…`, enabled: idle, action: () => void addWorktree(repo, b.name) }]
+      : []),
     { label: `New Tag at “${b.name}”…`, enabled: idle, action: () => void newTag(repo, b.oid, b.name) },
     { label: 'Rename…', enabled: idle, action: () => void renameBranch(repo, b.name) },
     { label: 'Delete…', enabled: idle && !b.isHead, action: () => void deleteBranch(repo, b) },

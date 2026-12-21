@@ -1,0 +1,365 @@
+// Submodules, worktrees, Git LFS and git flow: their dialogs, actions and context menus.
+import { writeText } from '../clipboard';
+import * as ipc from '../ipc';
+import type { BranchRef, FlowConfig, FlowKind, Submodule, Worktree } from '../ipc';
+import { confirmAction, confirmDanger } from '../ui/confirm';
+import { form } from '../ui/form.svelte';
+import { popup, type MenuEntry } from '../ui/menu';
+import { tabs } from '../tabs.svelte';
+import { workspace } from '../workspace.svelte';
+import { refNameProblem } from './refs';
+import type { RepoTab } from './repo.svelte';
+
+const joinPath = (base: string, rel: string) => (/^([a-zA-Z]:)?[\\/]/.test(rel) ? rel : `${base.replace(/[\\/]+$/, '')}/${rel}`);
+const branchNames = (repo: RepoTab) => (repo.refs?.branches ?? []).map((b) => b.name);
+
+// ---- Submodules
+
+export const SUBMODULE_HINTS: Record<ipc.SubmoduleState, string> = {
+  uninitialized: 'not cloned',
+  clean: '',
+  newCommits: 'new commits',
+  dirty: 'changes',
+};
+
+export const SUBMODULE_TITLES: Record<ipc.SubmoduleState, string> = {
+  uninitialized: 'Not cloned yet: Update clones it',
+  clean: 'At the commit this repository records',
+  newCommits: 'At another commit than this repository records: commit it here, or Update to go back',
+  dirty: 'Has uncommitted changes of its own',
+};
+
+export function updateSubmodules(repo: RepoTab, path: string | null = null) {
+  const what = path ?? 'submodules';
+  return repo.network(`Updating ${what}…`, (p) => ipc.repoSubmoduleUpdate(repo.id, path, p));
+}
+
+/** Open a submodule in a tab (offering to clone it first). */
+export async function openSubmodule(repo: RepoTab, s: Submodule) {
+  if (s.state === 'uninitialized') {
+    if (!(await confirmAction(`“${s.name}” isn't cloned yet. Clone it now?`, 'Clone'))) return;
+    if (!(await updateSubmodules(repo, s.path))) return;
+  }
+  await workspace.openRepository(joinPath(repo.info.path, s.path));
+}
+
+export async function addSubmodule(repo: RepoTab) {
+  const v = await form({
+    title: 'Add Submodule',
+    message: 'Clones a repository into a folder of this one and records which commit it is at.',
+    ok: 'Add Submodule',
+    fields: [
+      { kind: 'text', key: 'url', label: 'Repository URL', required: true, mono: true, placeholder: 'https://github.com/owner/library.git' },
+      { kind: 'text', key: 'path', label: 'Folder', mono: true, placeholder: 'Named after the repository' },
+    ],
+  });
+  if (!v) return;
+  const url = String(v.url).trim();
+  const path = String(v.path).trim() || url.replace(/\.git\/?$/, '').replace(/[\\/]+$/, '').split(/[/:\\]/).pop() || '';
+  const ok = await repo.network(`Adding ${path}…`, (p) => ipc.repoSubmoduleAdd(repo.id, url, path, p));
+  if (ok) repo.notice = `Added “${path}”. Commit to record it (.gitmodules and the folder are staged).`;
+}
+
+async function removeSubmodule(repo: RepoTab, s: Submodule) {
+  const ok = await confirmDanger(
+    `Remove the submodule “${s.name}”? Its folder is deleted (including changes inside it) and the removal is staged for you to commit.`,
+    'Remove',
+  );
+  if (ok) await repo.run(() => ipc.repoSubmoduleRemove(repo.id, s.path), true);
+}
+
+export function submoduleMenu(repo: RepoTab, s: Submodule) {
+  const idle = !repo.busy;
+  void popup([
+    { label: 'Open', action: () => void openSubmodule(repo, s) },
+    {
+      label: s.state === 'uninitialized' ? 'Clone' : 'Update to Recorded Commit',
+      enabled: idle,
+      action: () => void updateSubmodules(repo, s.path),
+    },
+    { label: 'Update All Submodules', enabled: idle, action: () => void updateSubmodules(repo) },
+    { label: 'Sync URLs from .gitmodules', enabled: idle, action: () => void repo.run(() => ipc.repoSubmoduleSync(repo.id), true) },
+    'separator',
+    { label: 'Show in Folder', enabled: s.state !== 'uninitialized', action: () => void ipc.repoReveal(repo.id, s.path).catch((e) => (repo.notice = String(e))) },
+    { label: 'Copy Path', action: () => void writeText(joinPath(repo.info.path, s.path)) },
+    ...(s.url ? [{ label: 'Copy URL', action: () => void writeText(s.url!) }] : []),
+    'separator',
+    { label: 'Remove Submodule…', enabled: idle, action: () => void removeSubmodule(repo, s) },
+  ]);
+}
+
+// ---- Worktrees
+
+/** Check out a branch (or a new one) in another folder, to work on two branches at once. */
+export async function addWorktree(repo: RepoTab, branch?: string) {
+  const current = repo.info.head.detached ? null : repo.info.head.branch;
+  const taken = new Set([current, ...(repo.refs?.worktrees ?? []).map((w) => w.branch)]);
+  const free = branchNames(repo).filter((b) => !taken.has(b));
+  const NEW = '\u0000new';
+  const v = await form({
+    title: 'Add Worktree',
+    message: 'A worktree is another folder with its own checkout of this repository, sharing its history and branches.',
+    ok: 'Add Worktree',
+    fields: [
+      {
+        kind: 'select',
+        key: 'branch',
+        label: 'Check out',
+        value: branch && free.includes(branch) ? branch : NEW,
+        options: [{ value: NEW, label: 'A new branch…' }, ...free.map((b) => ({ value: b, label: b }))],
+      },
+      { kind: 'text', key: 'name', label: 'New branch name', mono: true, placeholder: 'Only for a new branch' },
+      {
+        kind: 'select',
+        key: 'start',
+        label: 'New branch from',
+        value: current ?? 'HEAD',
+        options: [{ value: 'HEAD', label: 'HEAD (the current commit)' }, ...branchNames(repo).map((b) => ({ value: b, label: b }))],
+      },
+      { kind: 'text', key: 'path', label: 'Folder', mono: true, placeholder: 'Next to the repository: <repository>-<branch>' },
+      { kind: 'checkbox', key: 'open', label: 'Open it in a new tab', value: true },
+    ],
+    validate: (x) => (x.branch === NEW ? refNameProblem(String(x.name ?? '')) : null),
+  });
+  if (!v) return;
+  const isNew = v.branch === NEW;
+  const name = isNew ? String(v.name).trim() : String(v.branch);
+  const checkout: ipc.WorktreeCheckout = isNew ? { kind: 'newBranch', name, start: String(v.start) } : { kind: 'branch', name };
+  let path = String(v.path).trim();
+  try {
+    if (!path) path = await ipc.repoWorktreeFolder(repo.id, name);
+  } catch (e) {
+    repo.notice = String(e);
+    return;
+  }
+  const ok = await repo.run(() => ipc.repoWorktreeAdd(repo.id, path, checkout), true);
+  if (ok && v.open) await workspace.openRepository(path);
+}
+
+async function removeWorktree(repo: RepoTab, w: Worktree) {
+  if (!(await confirmDanger(`Remove the worktree at ${w.path}? Its folder is deleted; its branch${w.branch ? ` “${w.branch}”` : ''} and commits stay.`, 'Remove'))) return;
+  try {
+    await ipc.repoWorktreeRemove(repo.id, w.path, false);
+  } catch (e) {
+    const text = String(e);
+    if (!/modified or untracked|contains modified|is dirty|locked/i.test(text)) {
+      repo.notice = text;
+      return;
+    }
+    const force = await confirmDanger(`${text}\n\nRemove it anyway? Its uncommitted changes are lost.`, 'Remove Anyway');
+    if (!force) return;
+    if (!(await repo.run(() => ipc.repoWorktreeRemove(repo.id, w.path, true), true))) return;
+    closeTabOf(w.path);
+    return;
+  }
+  closeTabOf(w.path);
+  await repo.refresh({ refs: true, files: false });
+}
+
+/** Close the tab of a repository whose folder was just removed. */
+function closeTabOf(path: string) {
+  const norm = (p: string) => p.replace(/[\\/]+$/, '');
+  const tab = tabs.list.find((t) => t.kind === 'repo' && norm(t.repo.info.path) === norm(path));
+  if (tab) workspace.closeTab(tab.id);
+}
+
+export async function openWorktree(repo: RepoTab, w: Worktree) {
+  if (w.missing) {
+    repo.notice = `The folder of this worktree is gone (${w.path}). “Prune Missing Worktrees” removes it from the list.`;
+    return;
+  }
+  await workspace.openRepository(w.path);
+}
+
+export function worktreeMenu(repo: RepoTab, w: Worktree) {
+  const idle = !repo.busy;
+  void popup([
+    { label: 'Open', enabled: !w.missing, action: () => void openWorktree(repo, w) },
+    'separator',
+    w.locked
+      ? { label: 'Unlock', enabled: idle, action: () => void repo.run(() => ipc.repoWorktreeLock(repo.id, w.path, false), true) }
+      : { label: 'Lock', enabled: idle, action: () => void repo.run(() => ipc.repoWorktreeLock(repo.id, w.path, true), true) },
+    { label: 'Prune Missing Worktrees', enabled: idle, action: () => void repo.run(() => ipc.repoWorktreePrune(repo.id), true) },
+    'separator',
+    { label: 'Copy Path', action: () => void writeText(w.path) },
+    'separator',
+    { label: 'Remove Worktree…', enabled: idle && !w.missing && !w.locked, action: () => void removeWorktree(repo, w) },
+  ]);
+}
+
+// ---- Git LFS
+
+export async function lfsTrack(repo: RepoTab, suggestion = '') {
+  if (!repo.lfs?.version) {
+    repo.notice = "Git LFS isn't installed. Install it from git-lfs.com, then reopen this repository.";
+    return;
+  }
+  const v = await form({
+    title: 'Track with Git LFS',
+    message: 'Files matching the pattern are stored with Git LFS from now on (.gitattributes is updated and staged). Files already committed stay as they are.',
+    ok: 'Track',
+    fields: [{ kind: 'text', key: 'pattern', label: 'Pattern', value: suggestion, required: true, mono: true, placeholder: '*.psd' }],
+  });
+  if (!v) return;
+  const ok = await repo.run(() => ipc.repoLfsTrack(repo.id, String(v.pattern).trim(), true), false);
+  if (ok) await repo.loadLfs();
+}
+
+export async function lfsUntrack(repo: RepoTab, pattern: string) {
+  if (!(await confirmAction(`Stop tracking “${pattern}” with Git LFS? New changes to these files are stored in git itself.`, 'Untrack'))) return;
+  const ok = await repo.run(() => ipc.repoLfsTrack(repo.id, pattern, false), false);
+  if (ok) await repo.loadLfs();
+}
+
+export function lfsPull(repo: RepoTab) {
+  return repo.network('Downloading Git LFS files…', (p) => ipc.repoLfsPull(repo.id, p));
+}
+
+export function lfsPatternMenu(repo: RepoTab, pattern: string) {
+  void popup([
+    { label: 'Untrack…', enabled: !repo.busy, action: () => void lfsUntrack(repo, pattern) },
+    { label: 'Copy Pattern', action: () => void writeText(pattern) },
+  ]);
+}
+
+export function lfsMenu(repo: RepoTab, at?: { x: number; y: number }) {
+  void popup(
+    [
+      { label: 'Track Pattern…', enabled: !repo.busy, action: () => void lfsTrack(repo) },
+      { label: 'Download LFS Files (git lfs pull)', enabled: !repo.busy, action: () => void lfsPull(repo) },
+      { label: 'Set Up Git LFS Hooks Here', enabled: !repo.busy, action: () => void repo.run(() => ipc.repoLfsInstall(repo.id), false) },
+    ],
+    at,
+  );
+}
+
+/** "*.psd" for a file path (or the path itself without an extension). */
+export function lfsPatternFor(path: string): string {
+  const name = path.split('/').pop() ?? path;
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? `*${name.slice(dot)}` : path;
+}
+
+// ---- Git flow
+
+const KIND_LABELS: Record<FlowKind, string> = { feature: 'Feature', release: 'Release', hotfix: 'Hotfix' };
+
+/** The kind and name of a flow branch, if it is one. */
+export function flowBranch(flow: FlowConfig | null, branch: string): { kind: FlowKind; name: string } | null {
+  if (!flow) return null;
+  for (const kind of ['feature', 'release', 'hotfix'] as FlowKind[]) {
+    const prefix = flow[kind];
+    if (prefix && branch.startsWith(prefix) && branch.length > prefix.length) return { kind, name: branch.slice(prefix.length) };
+  }
+  return null;
+}
+
+async function flowInit(repo: RepoTab) {
+  const names = branchNames(repo);
+  if (!names.length) {
+    repo.notice = 'Git flow needs a branch to start from: commit something first.';
+    return;
+  }
+  const main = ['main', 'master'].find((b) => names.includes(b)) ?? names[0];
+  const v = await form({
+    title: 'Set Up Git Flow',
+    message: 'Git flow keeps releases on a production branch and integrates work on a development branch, with feature, release and hotfix branches. Settings are saved in this repository (the same ones the git-flow tools use).',
+    ok: 'Set Up',
+    fields: [
+      { kind: 'select', key: 'main', label: 'Production branch', value: main, options: names.map((b) => ({ value: b, label: b })) },
+      { kind: 'text', key: 'develop', label: 'Development branch', value: names.includes('develop') ? 'develop' : 'develop', required: true, mono: true },
+      { kind: 'text', key: 'feature', label: 'Feature prefix', value: 'feature/', required: true, mono: true },
+      { kind: 'text', key: 'release', label: 'Release prefix', value: 'release/', required: true, mono: true },
+      { kind: 'text', key: 'hotfix', label: 'Hotfix prefix', value: 'hotfix/', required: true, mono: true },
+      { kind: 'text', key: 'versionTag', label: 'Version tag prefix', value: '', mono: true, placeholder: 'Optional, e.g. v' },
+    ],
+    validate: (x) => (x.main === String(x.develop).trim() ? 'The production and development branches must differ.' : refNameProblem(String(x.develop))),
+  });
+  if (!v) return;
+  const flow: FlowConfig = {
+    main: String(v.main),
+    develop: String(v.develop).trim(),
+    feature: String(v.feature).trim(),
+    release: String(v.release).trim(),
+    hotfix: String(v.hotfix).trim(),
+    versionTag: String(v.versionTag).trim(),
+  };
+  const ok = await repo.run(() => ipc.repoFlowInit(repo.id, flow), true);
+  if (ok) repo.notice = `Git flow is set up: develop on “${flow.develop}”, release from “${flow.main}”.`;
+}
+
+export async function flowStart(repo: RepoTab, kind: FlowKind) {
+  const flow = repo.flow;
+  if (!flow) return;
+  const from = kind === 'hotfix' ? flow.main : flow.develop;
+  const v = await form({
+    title: `Start ${KIND_LABELS[kind]}`,
+    message: `Creates “${flow[kind]}<name>” from “${from}” and checks it out.`,
+    ok: 'Start',
+    fields: [{ kind: 'text', key: 'name', label: kind === 'feature' ? 'Name' : 'Version', required: true, mono: true, placeholder: kind === 'feature' ? 'login-page' : '1.2.0' }],
+    validate: (x) => refNameProblem(`${flow[kind]}${String(x.name ?? '').trim()}`),
+  });
+  if (v) await repo.run(() => ipc.repoFlowStart(repo.id, kind, String(v.name).trim()), true);
+}
+
+export async function flowFinish(repo: RepoTab, kind: FlowKind, name: string) {
+  const flow = repo.flow;
+  if (!flow) return;
+  const branch = `${flow[kind]}${name}`;
+  const tagged = kind !== 'feature';
+  const into = tagged ? `“${flow.main}” (tagged ${flow.versionTag}${name}), then into “${flow.develop}”` : `“${flow.develop}”`;
+  const v = await form({
+    title: `Finish ${KIND_LABELS[kind]} “${name}”`,
+    message: `Merges “${branch}” into ${into}, each with a merge commit.`,
+    ok: 'Finish',
+    fields: [
+      ...(tagged ? [{ kind: 'text' as const, key: 'message', label: 'Tag message', value: `${KIND_LABELS[kind]} ${name}` }] : []),
+      { kind: 'checkbox', key: 'keep', label: `Keep the branch “${branch}”`, value: false },
+    ],
+  });
+  if (!v) return;
+  let outcome: ipc.FlowOutcome | null = null;
+  await repo.run(async () => {
+    outcome = await ipc.repoFlowFinish(repo.id, kind, name, tagged ? String(v.message) : null, Boolean(v.keep));
+  }, true);
+  const o = outcome as ipc.FlowOutcome | null;
+  if (o?.kind === 'conflicts') {
+    repo.view = 'changes';
+    repo.notice = `The merge stopped with conflicts. Resolve them and commit; then: ${o.remaining}.`;
+  }
+}
+
+/** Git flow entries for the Repository menu and the Local Branches header. */
+export function flowMenuEntries(repo: RepoTab): MenuEntry[] {
+  const idle = !repo.busy && !repo.operation;
+  if (!repo.flow) return [{ label: 'Set Up Git Flow…', enabled: idle, action: () => void flowInit(repo) }];
+  const current = repo.info.head.detached ? null : repo.info.head.branch;
+  const open = (repo.refs?.branches ?? []).map((b) => ({ b, f: flowBranch(repo.flow, b.name) })).filter((x) => x.f);
+  return [
+    { label: 'Start Feature…', enabled: idle, action: () => void flowStart(repo, 'feature') },
+    { label: 'Start Release…', enabled: idle, action: () => void flowStart(repo, 'release') },
+    { label: 'Start Hotfix…', enabled: idle, action: () => void flowStart(repo, 'hotfix') },
+    ...(open.length
+      ? [
+          'separator' as const,
+          ...open.map(({ b, f }) => ({
+            label: `Finish ${KIND_LABELS[f!.kind]} “${f!.name}”…${b.name === current ? ' (current)' : ''}`,
+            enabled: idle,
+            action: () => void flowFinish(repo, f!.kind, f!.name),
+          })),
+        ]
+      : []),
+  ];
+}
+
+/** Git flow menu (toolbar or menu command); sets it up first if needed. */
+export function flowMenu(repo: RepoTab, at?: { x: number; y: number }) {
+  void popup(flowMenuEntries(repo), at);
+}
+
+/** Extra branch context-menu entries for flow branches. */
+export function flowBranchEntries(repo: RepoTab, b: BranchRef): MenuEntry[] {
+  const f = flowBranch(repo.flow, b.name);
+  if (!f) return [];
+  return [{ label: `Finish ${KIND_LABELS[f.kind]} “${f.name}”…`, enabled: !repo.busy && !repo.operation, action: () => void flowFinish(repo, f.kind, f.name) }];
+}

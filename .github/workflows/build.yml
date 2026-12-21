@@ -1,13 +1,10 @@
 name: Build
 
-# Installers for macOS, Windows and Linux. Run it by hand (Actions → Build → Run workflow) or
-# push a version tag (v0.2.0); the files are attached to the run as artifacts. They are not
-# signed yet (planned with the updater in phase 8), so macOS and Windows warn when opening them.
+# Test installers for macOS, Windows and Linux, attached to the run as artifacts. Run it by
+# hand (Actions → Build → Run workflow). Releases come from the Release workflow (release.yml)
+# when a version tag is pushed. These builds are ad-hoc signed and don't look for updates.
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 env:

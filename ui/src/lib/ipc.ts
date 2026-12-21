@@ -6,6 +6,8 @@ import type { Settings } from './settings.svelte';
 export interface AppInfo {
   name: string;
   version: string;
+  /** Release builds know where updates are published; development builds don't. */
+  updatesConfigured: boolean;
 }
 
 export const appInfo = () => invoke<AppInfo>('app_info');
@@ -111,8 +113,28 @@ export interface Refs {
   remotes: RemoteRefs[];
   tags: { name: string; oid: string }[];
   stashes: Stash[];
-  submodules: { name: string; path: string }[];
-  worktrees: { name: string; path: string }[];
+  submodules: Submodule[];
+  worktrees: Worktree[];
+}
+
+export type SubmoduleState = 'uninitialized' | 'clean' | 'newCommits' | 'dirty';
+
+export interface Submodule {
+  name: string;
+  /** Relative to the repository's folder. */
+  path: string;
+  url: string | null;
+  state: SubmoduleState;
+}
+
+export interface Worktree {
+  name: string;
+  path: string;
+  /** null when detached. */
+  branch: string | null;
+  locked: boolean;
+  /** Its folder is gone. */
+  missing: boolean;
 }
 
 export type Edge =
@@ -211,6 +233,13 @@ export interface FileDiff {
   image: boolean;
   tooLarge: boolean;
   hunks: Hunk[];
+  /** A Git LFS pointer file: the large file's versions (null on a side that isn't one). */
+  lfs: { old: LfsPointer | null; new: LfsPointer | null } | null;
+}
+
+export interface LfsPointer {
+  oid: string;
+  size: number;
 }
 
 export interface DiffOptions {
@@ -690,3 +719,51 @@ export const markdownRender = (text: string, base: string | null) => invoke<stri
 export const repoFetchQuietly = (id: RepoId) => invoke<void>('repo_fetch_quietly', { id });
 /** macOS: the menu bar's command shortcuts off while Preferences records one. */
 export const menuShortcuts = (enabled: boolean) => invoke<void>('menu_shortcuts', { enabled });
+
+// ---- Submodules, worktrees, Git LFS, git flow (src-tauri/src/linked.rs)
+
+export const repoSubmoduleUpdate = (id: RepoId, path: string | null, onProgress: (l: string) => void) =>
+  invoke<void>('repo_submodule_update', { id, path, progress: channel(onProgress) });
+export const repoSubmoduleAdd = (id: RepoId, url: string, path: string, onProgress: (l: string) => void) =>
+  invoke<void>('repo_submodule_add', { id, url, path, progress: channel(onProgress) });
+export const repoSubmoduleSync = (id: RepoId) => invoke<void>('repo_submodule_sync', { id });
+export const repoSubmoduleRemove = (id: RepoId, path: string) => invoke<void>('repo_submodule_remove', { id, path });
+
+export type WorktreeCheckout =
+  | { kind: 'branch'; name: string }
+  | { kind: 'newBranch'; name: string; start: string }
+  | { kind: 'detached'; rev: string };
+
+export const repoWorktreeFolder = (id: RepoId, branch: string) => invoke<string>('repo_worktree_folder', { id, branch });
+export const repoWorktreeAdd = (id: RepoId, path: string, checkout: WorktreeCheckout) => invoke<void>('repo_worktree_add', { id, path, checkout });
+export const repoWorktreeRemove = (id: RepoId, path: string, force: boolean) => invoke<void>('repo_worktree_remove', { id, path, force });
+export const repoWorktreePrune = (id: RepoId) => invoke<void>('repo_worktree_prune', { id });
+export const repoWorktreeLock = (id: RepoId, path: string, lock: boolean) => invoke<void>('repo_worktree_lock', { id, path, lock });
+
+export interface LfsInfo {
+  /** `git lfs version`; null when Git LFS isn't installed. */
+  version: string | null;
+  patterns: string[];
+}
+
+export const repoLfsInfo = (id: RepoId) => invoke<LfsInfo>('repo_lfs_info', { id });
+export const repoLfsInstall = (id: RepoId) => invoke<void>('repo_lfs_install', { id });
+export const repoLfsPull = (id: RepoId, onProgress: (l: string) => void) => invoke<void>('repo_lfs_pull', { id, progress: channel(onProgress) });
+export const repoLfsTrack = (id: RepoId, pattern: string, track: boolean) => invoke<void>('repo_lfs_track', { id, pattern, track });
+
+export interface FlowConfig {
+  main: string;
+  develop: string;
+  feature: string;
+  release: string;
+  hotfix: string;
+  versionTag: string;
+}
+export type FlowKind = 'feature' | 'release' | 'hotfix';
+export type FlowOutcome = { kind: 'done' } | { kind: 'conflicts'; remaining: string };
+
+export const repoFlowConfig = (id: RepoId) => invoke<FlowConfig | null>('repo_flow_config', { id });
+export const repoFlowInit = (id: RepoId, flow: FlowConfig) => invoke<void>('repo_flow_init', { id, flow });
+export const repoFlowStart = (id: RepoId, kind: FlowKind, name: string) => invoke<string>('repo_flow_start', { id, kind, name });
+export const repoFlowFinish = (id: RepoId, kind: FlowKind, name: string, tagMessage: string | null, keep: boolean) =>
+  invoke<FlowOutcome>('repo_flow_finish', { id, kind, name, tagMessage, keep });

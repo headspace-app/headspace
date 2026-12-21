@@ -5,7 +5,7 @@ import type { DiffLine, FileDiff, FileStatus, Hunk } from '../ipc';
 const HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 export function parsePatch(patch: string | null, file: { path: string; oldPath: string | null; status: FileStatus }): FileDiff {
-  const base = { path: file.path, oldPath: file.oldPath, status: file.status, image: false, tooLarge: false };
+  const base = { path: file.path, oldPath: file.oldPath, status: file.status, image: false, tooLarge: false, lfs: null };
   // GitHub leaves out the patch of binary and very large files.
   if (patch === null) return { ...base, binary: true, hunks: [] };
   const hunks: Hunk[] = [];

@@ -17,6 +17,9 @@
   import FormDialog from './lib/ui/FormDialog.svelte';
   import RebaseDialog from './lib/rebase/RebaseDialog.svelte';
   import QuickLaunch from './lib/quick/QuickLaunch.svelte';
+  import UpdateDialog from './lib/updates/UpdateDialog.svelte';
+  import { flowMenu } from './lib/repo/linked';
+  import { updates } from './lib/updates.svelte';
   import SignInDialog from './lib/accounts/SignInDialog.svelte';
   import { createPullRequest } from './lib/pulls/actions';
   import type { SelectCommit } from './lib/tools/windows';
@@ -61,6 +64,7 @@
     },
     settings: () => void openPreferences().catch((e) => (workspace.message = `Could not open Preferences: ${e}`)),
     'quick-launch': () => (quickOpen = true),
+    'check-updates': () => void updates.checkAndShow(),
     // Repository menu: only with an open repository and nothing else running.
     fetch: () => withRepo(actions.fetchDialog),
     pull: () => withRepo(actions.pullDialog),
@@ -68,6 +72,7 @@
     sync: () => withRepo(actions.sync),
     'new-branch': () => withRepo((r) => actions.newBranch(r)),
     stash: () => withRepo(() => (stashOpen = true)),
+    'git-flow': () => withRepo((r) => flowMenu(r)),
     'new-pull-request': () => withRepo((r) => createPullRequest(r)),
     'open-terminal': () => withRepo(actions.openTerminal),
   };
@@ -152,6 +157,7 @@
     void settings.load().catch((e) => (settings.warning = `Could not load settings: ${e}`));
     void workspace.restore();
     void checkGit();
+    void updates.init().catch(() => {});
 
     const query = systemQuery();
     systemDark = query.matches;
@@ -228,6 +234,7 @@
 <QuickLaunch bind:open={quickOpen} {repo} onrun={(id) => runCommand(handlers, id)} />
 <SignInDialog />
 <CredentialDialog />
+<UpdateDialog />
 
 <style>
   .window {

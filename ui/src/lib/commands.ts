@@ -32,6 +32,7 @@ export const MENUS: CommandGroup[] = [
       { id: 'close-tab', label: 'Close Tab', accelerator: 'CmdOrCtrl+W' },
       null,
       { id: 'settings', label: 'Preferences…', accelerator: 'CmdOrCtrl+,' },
+      { id: 'check-updates', label: 'Check for Updates…' },
     ],
   },
   {
@@ -52,6 +53,7 @@ export const MENUS: CommandGroup[] = [
       null,
       { id: 'new-branch', label: 'New Branch…', accelerator: 'CmdOrCtrl+Shift+B' },
       { id: 'stash', label: 'Stash Changes…', accelerator: 'CmdOrCtrl+Shift+S' },
+      { id: 'git-flow', label: 'Git Flow…' },
       null,
       { id: 'new-pull-request', label: 'Create Pull Request…' },
       null,

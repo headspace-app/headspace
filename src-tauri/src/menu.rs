@@ -32,6 +32,7 @@ const REPOSITORY_ITEMS: &[(&str, &str, Option<&str>)] = &[
     ("sync", "Sync", None),
     ("new-branch", "New Branch…", Some("CmdOrCtrl+Shift+B")),
     ("stash", "Stash Changes…", Some("CmdOrCtrl+Shift+S")),
+    ("git-flow", "Git Flow…", None),
     ("new-pull-request", "Create Pull Request…", None),
     ("open-terminal", "Open in Terminal", Some("CmdOrCtrl+Alt+T")),
 ];
@@ -70,8 +71,10 @@ pub fn build_with<R: Runtime>(app: &AppHandle<R>, shortcuts: bool) -> tauri::Res
     };
 
     let settings = item(&("settings", "Preferences…", Some("CmdOrCtrl+,")))?;
+    let check_updates = item(&("check-updates", "Check for Updates…", None))?;
     let app_menu = SubmenuBuilder::new(app, "Headspace")
         .about(None)
+        .item(&check_updates)
         .separator()
         .item(&settings)
         .separator()
@@ -108,8 +111,9 @@ pub fn build_with<R: Runtime>(app: &AppHandle<R>, shortcuts: bool) -> tauri::Res
 
     let mut repository = SubmenuBuilder::new(app, "Repository");
     for (n, i) in REPOSITORY_ITEMS.iter().enumerate() {
-        // Network actions, then branch and stash, then pull requests, then the terminal.
-        if n == 4 || n == 6 || n == 7 {
+        // Network actions, then branch, stash and git flow, then pull requests, then the
+        // terminal.
+        if n == 4 || n == 7 || n == 8 {
             repository = repository.separator();
         }
         repository = repository.item(&item(i)?);

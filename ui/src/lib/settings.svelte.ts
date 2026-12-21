@@ -6,7 +6,7 @@ export type ThemeSetting = 'system' | 'light' | 'dark';
 
 export interface Settings {
   schema_version: number;
-  general: { auto_fetch_minutes: number };
+  general: { auto_fetch_minutes: number; check_updates: boolean };
   appearance: { theme: ThemeSetting; font_size: number };
   git: { executable?: string | null };
   tools: { terminal: string };
@@ -16,7 +16,7 @@ export interface Settings {
 
 export const defaultSettings = (): Settings => ({
   schema_version: 1,
-  general: { auto_fetch_minutes: 0 },
+  general: { auto_fetch_minutes: 0, check_updates: true },
   appearance: { theme: 'system', font_size: 13 },
   git: {},
   tools: { terminal: '' },

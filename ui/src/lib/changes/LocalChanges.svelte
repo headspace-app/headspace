@@ -1,6 +1,7 @@
 <script lang="ts">
   import { REVEAL_LABEL } from '../platform';
   import { fileEntries, openResolver } from '../repo/history';
+  import { lfsPatternFor, lfsTrack } from '../repo/linked';
   // Local Changes: unstaged files over staged files and the commit box on the left, the
   // selected file's diff on the right. Double-click (or Enter) moves a file across; hunk and
   // line buttons in the diff stage, unstage or discard parts of it.
@@ -75,6 +76,12 @@
     if (!isStaged && f.status === 'untracked') {
       entries.push('separator');
       for (const p of ignorePatterns(f.path)) entries.push({ label: `Ignore “${p}”`, action: () => void repo.ignore(p) });
+    }
+    if (repo.lfs?.version && f.status !== 'deleted' && f.status !== 'conflicted') {
+      const pattern = lfsPatternFor(f.path);
+      if (!repo.lfs.patterns.includes(pattern)) {
+        entries.push('separator', { label: `Track “${pattern}” with Git LFS…`, action: () => void lfsTrack(repo, pattern) });
+      }
     }
     if (f.status !== 'untracked' && f.status !== 'added' && f.status !== 'deleted') {
       entries.push('separator', ...fileEntries(repo, f.path, null));

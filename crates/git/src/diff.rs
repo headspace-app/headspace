@@ -40,6 +40,38 @@ pub struct FileDiff {
     /// Too many lines; `hunks` is empty until loaded with `force`.
     pub too_large: bool,
     pub hunks: Vec<Hunk>,
+    /// A Git LFS pointer file: the large file's old and new versions (`None` on a side
+    /// that isn't a pointer, e.g. a file newly tracked with LFS).
+    pub lfs: Option<LfsChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsChange {
+    pub old: Option<crate::LfsPointer>,
+    pub new: Option<crate::LfsPointer>,
+}
+
+/// The LFS pointers on each side of a file's diff lines (a pointer is a few lines, so the
+/// whole file is always in the diff).
+pub(crate) fn lfs_change(hunks: &[Hunk]) -> Option<LfsChange> {
+    if hunks.iter().map(|h| h.lines.len()).sum::<usize>() > 12 {
+        return None;
+    }
+    let side = |keep: LineKind| {
+        let text: String = hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .filter(|l| l.kind == LineKind::Context || l.kind == keep)
+            .map(|l| format!("{}\n", l.text))
+            .collect();
+        crate::lfs_pointer(text.as_bytes())
+    };
+    let change = LfsChange {
+        old: side(LineKind::Deleted),
+        new: side(LineKind::Added),
+    };
+    (change.old.is_some() || change.new.is_some()).then_some(change)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,6 +156,7 @@ pub(crate) fn read_file_diff(
         status,
         too_large: false,
         hunks: Vec::new(),
+        lfs: None,
     };
     let Some(patch) = git2::Patch::from_diff(diff, index)? else {
         return Ok(out);
@@ -178,6 +211,7 @@ pub(crate) fn read_file_diff(
             lines,
         });
     }
+    out.lfs = lfs_change(&out.hunks);
     Ok(out)
 }
 
@@ -376,5 +410,48 @@ mod tests {
     fn recognises_images() {
         assert!(is_image("Assets/icon_512x512@2x.PNG"));
         assert!(!is_image("src/main.rs"));
+    }
+}
+
+#[cfg(test)]
+mod lfs_tests {
+    use super::*;
+
+    fn line(kind: LineKind, text: &str) -> DiffLine {
+        DiffLine {
+            kind,
+            old: None,
+            new: None,
+            text: text.into(),
+            changes: Vec::new(),
+            no_newline: false,
+        }
+    }
+
+    #[test]
+    fn lfs_pointer_changes() {
+        let hunk = |lines| Hunk {
+            header: String::new(),
+            old_start: 1,
+            old_lines: 3,
+            new_start: 1,
+            new_lines: 3,
+            lines,
+        };
+        let h = hunk(vec![
+            line(
+                LineKind::Context,
+                "version https://git-lfs.github.com/spec/v1",
+            ),
+            line(LineKind::Deleted, "oid sha256:aaaa"),
+            line(LineKind::Deleted, "size 10"),
+            line(LineKind::Added, "oid sha256:bbbb"),
+            line(LineKind::Added, "size 20"),
+        ]);
+        let c = lfs_change(&[h]).unwrap();
+        assert_eq!(c.old.unwrap().size, 10);
+        assert_eq!(c.new.unwrap().oid, "bbbb");
+        let plain = hunk(vec![line(LineKind::Added, "hello")]);
+        assert_eq!(lfs_change(&[plain]), None);
     }
 }

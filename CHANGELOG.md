@@ -8,6 +8,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ### Added
 
+- Automatic updates: Headspace looks for a new version once a day (Preferences → General, or Check for Updates… in the app menu), shows an Update button in the toolbar when one is ready, and installs it on restart. Updates are verified against Headspace's signing key.
+- Submodules: the sidebar shows each one's state (not cloned, new commits, changes); add, clone/update (one or all), sync URLs, remove, show in folder, and open in a tab (double-click).
+- Worktrees: add a worktree for a new or existing branch (also from a branch's context menu), open, lock, unlock, remove and prune them from the sidebar.
+- Git LFS: tracked patterns in the sidebar; track a pattern (also from a changed file's context menu), untrack, download LFS files and set up the LFS hooks. Diffs of LFS files describe the large file (size and object) instead of showing the pointer.
+- Git flow, built in (no git-flow install needed, and compatible with its settings): set up, start features, releases and hotfixes, and finish them (merge, tag, merge back, delete the branch) from the Repository menu, the Local Branches header or a flow branch's context menu.
 - Repository Manager: keep your repositories in a list with folders (Add Repository, Scan Folder for Repositories, New Repository, New Folder; rename, move and delete from the context menus). Selecting one shows its summary: branch, changed files, size, commits, first and last commit, and its remotes with links to the repository, issues and pull requests on GitHub; its README; and statistics (commits per month over the last year, files by type). Double-click to open it.
 - Quick Launch (⌘P / Ctrl+P): find and run commands, open repositories, check out branches, show tags, files and commits from one field.
 - Preferences (replaces Settings) in its own window (⌘, / Ctrl+,), in sections: General, Appearance, Accounts, Git, Diff, Tools and Shortcuts. Changes apply at once in every window.

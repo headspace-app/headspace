@@ -46,7 +46,7 @@ pub async fn repo_fetch_quietly(
 
 /// Run a network operation: credential prompts go to the UI, progress lines to `progress`,
 /// and the running git is kept on the session so `repo_cancel` can stop it.
-async fn network<T: Send + 'static>(
+pub(crate) async fn network<T: Send + 'static>(
     repos: &Repos,
     config: &AppConfig,
     askpass: &Arc<Askpass>,
@@ -81,7 +81,7 @@ async fn network<T: Send + 'static>(
 }
 
 /// Run a local operation with the repository's working directory.
-async fn local<T: Send + 'static>(
+pub(crate) async fn local<T: Send + 'static>(
     repos: &Repos,
     config: &AppConfig,
     id: u32,

@@ -4,6 +4,8 @@
   // Changes apply at once, in every window (lib/sync.ts); settings are saved to
   // settings.toml, diff options with the diff views.
   import { RotateCcw } from '@lucide/svelte';
+  import { emitTo } from '@tauri-apps/api/event';
+  import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { onMount } from 'svelte';
   import AccountsSection from '../accounts/AccountsSection.svelte';
   import { acceleratorFromEvent, displayAccelerator, withShortcut } from '../accelerator';
@@ -89,6 +91,16 @@
     saveDiffPrefs();
   }
 
+  let info = $state<ipc.AppInfo | null>(null);
+  onMount(() => void ipc.appInfo().then((i) => (info = i)).catch(() => {}));
+
+  /** The main window checks and shows the result. */
+  async function checkNow() {
+    await emitTo('main', 'menu', 'check-updates').catch(() => {});
+    const main = await WebviewWindow.getByLabel('main');
+    await main?.setFocus().catch(() => {});
+  }
+
   async function saveIdentity() {
     identityNote = null;
     try {
@@ -140,6 +152,14 @@
         </select>
         <span class="hint">Open repositories fetch all their remotes in the background, so ahead/behind counts stay current. Remotes that need a password you'd type are skipped; signed-in accounts are used.</span>
       </label>
+      <div class="field">
+        <span class="legend">Updates</span>
+        <label class="check"><input type="checkbox" checked={settings.current.general?.check_updates ?? true} onchange={(e) => void update((s) => (s.general = { ...s.general, check_updates: e.currentTarget.checked }))} /> Check for updates automatically</label>
+        <div class="row">
+          <button class="btn small" onclick={checkNow}>Check Now</button>
+          <span class="hint">{info ? `Headspace ${info.version}${info.updatesConfigured ? '' : ' (development build: no updates)'}` : ''}</span>
+        </div>
+      </div>
     {:else if section === 'appearance'}
       <h3>Appearance</h3>
       <fieldset>
