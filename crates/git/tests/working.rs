@@ -289,3 +289,25 @@ fn switch_branch_checks_out_and_reports_errors() {
     assert!(g.switch_branch(d, "no-such-branch").is_err());
     assert!(g.switch_branch(d, "--detach").is_err());
 }
+
+#[test]
+fn recent_messages_are_yours_newest_first() {
+    let dir = repo();
+    let d = dir.path();
+    let commit = |file: &str, message: &str, email: &str| {
+        write(d, file, message);
+        git(d, &["add", "."]);
+        git(d, &["-c", &format!("user.email={email}"), "commit", "-qm", message]);
+    };
+    commit("b.txt", "Fix the build\n\nDetails here", "TEST@example.com");
+    commit("c.txt", "Someone else's change", "other@example.com");
+    commit("d.txt", "Fix the build\n\nDetails here", "test@example.com");
+    commit("e.txt", "Add e", "test@example.com");
+
+    let r = Repository::open(d).unwrap();
+    assert_eq!(
+        r.recent_messages(20).unwrap(),
+        ["Add e", "Fix the build\n\nDetails here", "initial"]
+    );
+    assert_eq!(r.recent_messages(1).unwrap(), ["Add e"]);
+}

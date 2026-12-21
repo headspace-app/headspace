@@ -2,8 +2,10 @@
   import { displayAccelerator, primaryModifier } from '../accelerator';
   // Commit message (subject and description), Amend, and the Commit button. The draft is kept
   // on the repository so it survives switching views and tabs.
+  import { History } from '@lucide/svelte';
   import * as ipc from '../ipc';
   import type { RepoTab } from '../repo/repo.svelte';
+  import { popup } from '../ui/menu';
 
   /** Subjects longer than this get a counter; past 72 it turns red. */
   const SOFT = 50;
@@ -65,6 +67,26 @@
     }
   }
 
+  /** Put a message in the fields (from the recent messages menu). */
+  function useMessage(message: string) {
+    const [subject, ...rest] = message.split('\n');
+    d.subject = subject ?? '';
+    d.body = rest.join('\n').trim();
+    d.loadedFromHead = d.loadedFromOperation = false;
+  }
+
+  async function recentMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const messages = await ipc.repoRecentMessages(repo.id).catch(() => []);
+    const short = (s: string) => (s.length > 70 ? `${s.slice(0, 69)}…` : s);
+    void popup(
+      messages.length
+        ? messages.map((m) => ({ label: short(m.split('\n')[0]), action: () => useMessage(m) }))
+        : [{ label: 'No recent commit messages', enabled: false, action: () => {} }],
+      { x: r.right - 260, y: r.bottom + 4 },
+    );
+  }
+
   function keydown(e: KeyboardEvent) {
     if (e.key === 'Enter' && primaryModifier(e)) {
       e.preventDefault();
@@ -98,6 +120,9 @@
       {#if d.subject.length > SOFT}
         <span class="counter" class:over={d.subject.length > HARD} title="Subjects read best under {HARD} characters">{HARD - d.subject.length}</span>
       {/if}
+      <button class="recent" title="Recent Commit Messages" aria-label="Recent commit messages" disabled={unborn} onclick={recentMenu}
+        ><History size={14} strokeWidth={1.7} /></button
+      >
     </div>
     <textarea
       class="body"
@@ -157,6 +182,23 @@
     resize: vertical;
     min-height: 54px;
     font-family: inherit;
+  }
+  .recent {
+    flex: none;
+    display: flex;
+    margin-right: 4px;
+    padding: 3px;
+    color: var(--fg-muted);
+    background: none;
+    border: none;
+    border-radius: 5px;
+  }
+  .recent:hover:not(:disabled) {
+    color: var(--fg);
+    background: var(--bg-hover);
+  }
+  .recent:disabled {
+    opacity: 0.4;
   }
   .counter {
     padding: 0 8px;

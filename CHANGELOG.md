@@ -22,6 +22,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - Blame: the button on a commit's label shows the file as it was before that commit, in the same window and through renames. Back and Forward retrace the steps.
 - Conflicts in images and other binary files show both versions with their sizes (and the pictures), and can be resolved by keeping both versions or with another file.
 
+### Local Changes and diffs
+
+- Drag files, or whole folders in the tree view, between Unstaged and Staged to stage or unstage them.
+- The clock button in the commit subject offers the messages of your recent commits on the branch.
+- The eye button over Unstaged Files hides or shows untracked files (Stage All and Discard All follow what is shown).
+- Image diffs can also be compared with a swipe divider or as an onion skin, besides side by side.
+
 ## [0.1.0] - 2026-12-21
 
 The first release of Headspace, a desktop Git client for macOS, Windows and Linux.

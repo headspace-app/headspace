@@ -20,8 +20,15 @@
     onactivate?: (item: T) => void;
     /** Right-click on a file (it is selected first). */
     oncontext?: (item: T) => void;
+    /** A press on a file or folder that may become a drag: the files it would carry. */
+    ondrag?: (items: T[], e: PointerEvent) => void;
   }
-  let { items, pathOf, selected, onselect, mode, badge, collapsed = false, onactivate, oncontext }: Props = $props();
+  let { items, pathOf, selected, onselect, mode, badge, collapsed = false, onactivate, oncontext, ondrag }: Props = $props();
+
+  /** Every file in a folder, open or not. */
+  function leaves(nodes: TreeNode<T>[]): T[] {
+    return nodes.flatMap((n) => (n.kind === 'leaf' ? [n.item] : leaves(n.children)));
+  }
 
   const tree = $derived(buildTree(items, pathOf));
   // Remember folders the user closed (or opened, when starting collapsed).
@@ -85,6 +92,7 @@
     tabindex="-1"
     aria-selected={path === selected}
     onmousedown={() => onselect(item)}
+    onpointerdown={(e) => ondrag?.([item], e)}
     ondblclick={() => onactivate?.(item)}
     oncontextmenu={(e) => {
       if (!oncontext) return;
@@ -104,7 +112,11 @@
 {#snippet nodes(list: TreeNode<T>[], depth: number)}
   {#each list as n (n.path)}
     {#if n.kind === 'folder'}
-      <div class="folder" style:padding-left="{4 + depth * 16}px" role="treeitem" tabindex="-1" aria-selected="false" aria-expanded={isOpen(n.path)} onmousedown={() => toggle(n.path)}>
+      <div class="folder" style:padding-left="{4 + depth * 16}px" role="treeitem" tabindex="-1" aria-selected="false" aria-expanded={isOpen(n.path)}
+        onmousedown={() => !ondrag && toggle(n.path)}
+        onclick={() => ondrag && toggle(n.path)}
+        onpointerdown={(e) => ondrag?.(leaves(n.children), e)}
+        onkeydown={() => {}}>
         {#if isOpen(n.path)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
         <Folder size={14} strokeWidth={1.6} class="folder-icon" />
         <span class="name">{n.name}</span>

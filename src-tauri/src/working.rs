@@ -191,6 +191,13 @@ pub async fn repo_head_message(repos: State<'_, Repos>, id: u32) -> CmdResult<St
     blocking(move || Ok(s.repo.lock().head_message()?)).await
 }
 
+/// Messages of your recent commits on the current branch (newest first).
+#[tauri::command]
+pub async fn repo_recent_messages(repos: State<'_, Repos>, id: u32) -> CmdResult<Vec<String>> {
+    let s = repos.get(id)?;
+    blocking(move || Ok(s.repo.lock().recent_messages(20)?)).await
+}
+
 #[tauri::command]
 pub async fn repo_stash_save(
     repos: State<'_, Repos>,

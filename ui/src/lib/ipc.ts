@@ -437,6 +437,8 @@ export const repoConflictBytes = (id: RepoId, path: string, ours: boolean) => in
 export const repoKeepBoth = (id: RepoId, path: string) => invoke<string>('repo_keep_both', { id, path });
 /** Resolve a conflict with the contents of another file. */
 export const repoResolveWithFile = (id: RepoId, path: string, source: string) => invoke<void>('repo_resolve_with_file', { id, path, source });
+/** Messages of your recent commits on the current branch, newest first. */
+export const repoRecentMessages = (id: RepoId) => invoke<string[]>('repo_recent_messages', { id });
 export const repoTakeSide = (id: RepoId, path: string, ours: boolean) => invoke<void>('repo_take_side', { id, path, ours });
 export const repoMergeTool = (id: RepoId, path: string) => invoke<void>('repo_merge_tool', { id, path });
 

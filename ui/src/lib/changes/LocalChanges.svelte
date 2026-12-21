@@ -21,13 +21,17 @@
   import CommitBox from './CommitBox.svelte';
   import ConflictPanel from './ConflictPanel.svelte';
   import { discardMessage, ignorePatterns, pickAfterChange } from './changes';
+  import { changesPrefs, setShowUntracked } from './prefs.svelte';
+  import { Eye, EyeOff } from '@lucide/svelte';
 
   let { repo }: { repo: RepoTab } = $props();
 
   let mode = $state<'tree' | 'list'>('list');
   let column = $state(600);
 
-  const unstaged = $derived(repo.status.unstaged);
+  const untrackedCount = $derived(repo.status.unstaged.filter((f) => f.status === 'untracked').length);
+  /** Untracked files are left out while hidden (Stage All and Discard All too). */
+  const unstaged = $derived(changesPrefs.showUntracked ? repo.status.unstaged : repo.status.unstaged.filter((f) => f.status !== 'untracked'));
   const staged = $derived(repo.status.staged);
 
   /** The file shown in the diff: a path and which list it is in. */
@@ -56,6 +60,57 @@
     }
     await repo.applyLines(file.path, action, lines);
   }
+
+  // ---- Dragging files between the lists (pointer events: HTML drag and drop is taken over
+  // by the window's file drop on Windows).
+  type List = 'unstaged' | 'staged';
+  type FileDrag = { paths: string[]; from: List; x0: number; y0: number; x: number; y: number; moved: boolean; over: List | null };
+  let drag = $state<FileDrag | null>(null);
+  let swallowClick = false;
+
+  function dragStart(files: StatusFile[], from: List, e: PointerEvent) {
+    if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || repo.busy) return;
+    // Conflicts are resolved, not staged by dragging.
+    const movable = from === 'unstaged' ? files.filter((f) => f.status !== 'conflicted') : files;
+    if (!movable.length) return;
+    drag = { paths: paths(movable), from, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false, over: null };
+    window.addEventListener('pointermove', dragMove);
+    window.addEventListener('pointerup', dragEnd, { once: true });
+    window.addEventListener('keydown', dragKey);
+  }
+
+  function dragMove(e: PointerEvent) {
+    if (!drag) return;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
+    drag.moved = true;
+    const zone = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-drop]')?.dataset.drop as List | undefined;
+    drag.over = zone && zone !== drag.from ? zone : null;
+  }
+
+  function dragStop() {
+    window.removeEventListener('pointermove', dragMove);
+    window.removeEventListener('pointerup', dragEnd);
+    window.removeEventListener('keydown', dragKey);
+    drag = null;
+  }
+
+  function dragEnd() {
+    const d = drag;
+    dragStop();
+    if (!d?.moved) return;
+    swallowClick = true;
+    setTimeout(() => (swallowClick = false));
+    if (d.over === 'staged') void repo.stage(d.paths);
+    else if (d.over === 'unstaged') void repo.unstage(d.paths);
+  }
+
+  function dragKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') dragStop();
+  }
+
+  $effect(() => dragStop);
 
   function menu(f: StatusFile, isStaged: boolean) {
     const entries: MenuEntry[] = isStaged
@@ -104,19 +159,38 @@
     onselect={(f: StatusFile) => (pick = { path: f.path, staged: isStaged })}
     onactivate={(f: StatusFile) => f.status !== 'conflicted' && void (isStaged ? repo.unstage([f.path]) : repo.stage([f.path]))}
     oncontext={(f: StatusFile) => menu(f, isStaged)}
+    ondrag={(fs: StatusFile[], e: PointerEvent) => dragStart(fs, isStaged ? 'staged' : 'unstaged', e)}
     {mode}
   >
     {#snippet badge(f: StatusFile)}<StatusBadge status={f.status} />{/snippet}
   </FileList>
 {/snippet}
 
-<div class="local">
+{#if drag?.moved}
+  <div class="drag-label" style:left="{drag.x + 12}px" style:top="{drag.y + 10}px">
+    {drag.paths.length === 1 ? drag.paths[0].slice(drag.paths[0].lastIndexOf('/') + 1) : `${drag.paths.length} files`}
+    <span class="drag-hint">{drag.over === 'staged' ? 'Stage' : drag.over === 'unstaged' ? 'Unstage' : ''}</span>
+  </div>
+{/if}
+
+<div class="local" class:dragging={drag?.moved} onclickcapture={(e) => swallowClick && (e.stopPropagation(), e.preventDefault())} role="presentation">
   <div class="column" style:width="{panes.changesList}px" bind:clientHeight={column}>
-    <section style:flex="{panes.unstagedShare} 1 0">
+    <section style:flex="{panes.unstagedShare} 1 0" data-drop="unstaged" class:drop={drag?.over === 'unstaged'}>
       <div class="head">
         <span class="title">Unstaged Files</span>
         <span class="count">{unstaged.length.toLocaleString()}</span>
+        {#if !changesPrefs.showUntracked && untrackedCount}
+          <span class="count" title="Untracked files are hidden">+{untrackedCount.toLocaleString()} untracked</span>
+        {/if}
         <span class="grow"></span>
+        <button
+          class="icon-toggle"
+          class:off={!changesPrefs.showUntracked}
+          title={changesPrefs.showUntracked ? 'Hide Untracked Files' : 'Show Untracked Files'}
+          aria-pressed={!changesPrefs.showUntracked}
+          onclick={() => setShowUntracked(!changesPrefs.showUntracked)}
+          >{#if changesPrefs.showUntracked}<Eye size={14} strokeWidth={1.7} />{:else}<EyeOff size={14} strokeWidth={1.7} />{/if}</button
+        >
         <ViewToggle bind:mode />
         <button class="btn small" disabled={!unstaged.length || repo.busy} onclick={() => discard(unstaged.filter((f) => f.status !== 'conflicted'))} title="Discard all unstaged changes">Discard All…</button>
         <button class="btn small" disabled={!unstaged.length || repo.busy} onclick={() => repo.stage(paths(unstaged.filter((f) => f.status !== 'conflicted')))}
@@ -124,7 +198,7 @@
         >
       </div>
       <div class="files">
-        {#if unstaged.length}{@render list(unstaged, false)}{:else}<p class="empty">No unstaged changes</p>{/if}
+        {#if unstaged.length}{@render list(unstaged, false)}{:else}<p class="empty">{untrackedCount && !changesPrefs.showUntracked ? 'Only untracked files (hidden)' : 'No unstaged changes'}</p>{/if}
       </div>
     </section>
     <Splitter
@@ -134,7 +208,7 @@
       max={Math.max(60, column - 260)}
       onchange={(s) => setPane('unstagedShare', Math.min(0.9, Math.max(0.1, s / Math.max(1, column))))}
     />
-    <section style:flex="{1 - panes.unstagedShare} 1 0">
+    <section style:flex="{1 - panes.unstagedShare} 1 0" data-drop="staged" class:drop={drag?.over === 'staged'}>
       <div class="head">
         <span class="title">Staged Files</span>
         <span class="count">{staged.length.toLocaleString()}</span>
@@ -162,9 +236,53 @@
 </div>
 
 <style>
+  .icon-toggle {
+    display: flex;
+    padding: 3px;
+    color: var(--fg-muted);
+    background: none;
+    border: none;
+    border-radius: 5px;
+  }
+  .icon-toggle:hover {
+    color: var(--fg);
+    background: var(--bg-hover);
+  }
+  .icon-toggle.off {
+    color: var(--accent);
+  }
   .local {
     height: 100%;
     display: flex;
+  }
+  .dragging,
+  .dragging :global(*) {
+    cursor: grabbing !important;
+  }
+  section.drop {
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 2px var(--accent);
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+  }
+  .drag-label {
+    position: fixed;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 8px;
+    font-size: 12px;
+    color: var(--fg);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .drag-hint {
+    color: var(--accent);
+    font-weight: 500;
   }
   .column {
     flex: none;

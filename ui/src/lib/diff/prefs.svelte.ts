@@ -7,10 +7,14 @@ export interface DiffPrefs {
   ignoreWhitespace: boolean;
   /** Unchanged lines around changes; null = entire file. */
   context: number | null;
+  /** How an image's old and new versions are compared. */
+  imageMode: ImageMode;
 }
 
+export type ImageMode = 'side' | 'swipe' | 'onion';
+
 const KEY = 'headspace.diffPrefs';
-const defaults: DiffPrefs = { split: false, wrap: false, ignoreWhitespace: false, context: 3 };
+const defaults: DiffPrefs = { split: false, wrap: false, ignoreWhitespace: false, context: 3, imageMode: 'side' };
 
 function load(): DiffPrefs {
   try {

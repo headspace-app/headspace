@@ -332,6 +332,46 @@ impl Repository {
         let head = self.repo.head()?.peel_to_commit()?;
         Ok(head.message().unwrap_or_default().trim_end().to_owned())
     }
+
+    /// Messages of your recent commits on the current branch, newest first, without repeats
+    /// or merges: the commits whose author email is `user.email` (any author when it isn't
+    /// set). Looks back over at most 500 commits.
+    pub fn recent_messages(&self, limit: usize) -> Result<Vec<String>> {
+        let Ok(head) = self.repo.head().and_then(|h| h.peel_to_commit()) else {
+            return Ok(Vec::new());
+        };
+        let me = self
+            .repo
+            .config()
+            .ok()
+            .and_then(|c| c.get_string("user.email").ok())
+            .map(|e| e.to_lowercase());
+        let mut walk = self.repo.revwalk()?;
+        walk.push(head.id())?;
+        walk.simplify_first_parent()?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for oid in walk.take(500) {
+            let c = self.repo.find_commit(oid?)?;
+            if c.parent_count() > 1 {
+                continue;
+            }
+            let author = c.author();
+            let mine = match (&me, author.email()) {
+                (Some(me), Ok(e)) => e.to_lowercase() == *me,
+                (Some(_), _) => false,
+                (None, _) => true,
+            };
+            let message = c.message().unwrap_or_default().trim_end().to_owned();
+            if mine && !message.is_empty() && seen.insert(message.clone()) {
+                out.push(message);
+                if out.len() == limit {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 fn push_line(out: &mut String, origin: char, text: &str) {

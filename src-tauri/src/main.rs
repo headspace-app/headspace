@@ -173,6 +173,7 @@ fn main() {
             working::repo_apply_lines,
             working::repo_create_commit,
             working::repo_head_message,
+            working::repo_recent_messages,
             working::repo_stash_save,
             working::repo_stash_apply,
             working::repo_stash_drop,
