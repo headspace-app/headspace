@@ -1,6 +1,6 @@
 //! Accounts on hosting services: the list (`accounts.json`), their tokens (the system's
 //! password store), signing in with the browser (GitHub's device flow) or a token, and a
-//! GitHub client for a repository's remote.
+//! client (GitHub, GitLab or Bitbucket) for a repository's remote.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use headspace_config::{Account, Accounts, Paths, Provider};
 use headspace_hosting::{
-    DeviceCode, GITHUB_CLIENT_ID, GitHub, HostingError, RemoteRepo, api_base, device_start,
+    Client, DeviceCode, GITHUB_CLIENT_ID, HostingError, RemoteRepo, Service, device_start,
     device_wait, parse_remote, web_base,
 };
 use headspace_secrets::{SecretStore, SystemStore, token_key};
@@ -77,22 +77,35 @@ impl Hosting {
         Ok(token)
     }
 
-    /// The login and token for git over HTTPS to `host` (blocking: may read the password
+    /// The user name and token for git over HTTPS to `host` (blocking: may read the password
     /// store). `None` without an account, or when its token can't be read.
     pub(crate) fn credentials(&self, host: &str) -> Option<(String, String)> {
         let account = self.accounts.read().for_host(host).cloned()?;
+        let user = service_of(account.provider)
+            .git_user()
+            .map_or_else(|| account.login.clone(), str::to_owned);
         if let Some(t) = self.tokens.lock().get(&account.id) {
-            return Some((account.login, t.clone()));
+            return Some((user, t.clone()));
         }
         let token = self.store.get(&token_key(&account.id)).ok()??;
         self.tokens.lock().insert(account.id.clone(), token.clone());
-        Some((account.login, token))
+        Some((user, token))
     }
 
     /// Check the token, then remember the account and its token.
-    async fn add(&self, host: &str, token: String) -> CmdResult<Account> {
-        let user = GitHub::new(&api_base(host), &token)?.user().await?;
-        let account = Account::new(Provider::Github, host, &user.login, user.name);
+    async fn add(
+        &self,
+        provider: Provider,
+        host: &str,
+        token: String,
+        email: Option<String>,
+    ) -> CmdResult<Account> {
+        let service = service_of(provider);
+        let user = Client::new(service, host, &token, email.as_deref(), None)?
+            .user()
+            .await?;
+        let mut account = Account::new(provider, host, &user.login, user.name);
+        account.email = email;
         let store = self.store.clone();
         let key = token_key(&account.id);
         let secret = token.clone();
@@ -109,7 +122,7 @@ impl Hosting {
     }
 
     /// A client for the account signed in on `host`.
-    pub(crate) async fn client(&self, host: &str) -> CmdResult<(GitHub, Account)> {
+    pub(crate) async fn client(&self, host: &str) -> CmdResult<(Client, Account)> {
         let account = self
             .accounts
             .read()
@@ -121,13 +134,28 @@ impl Hosting {
                 ))
             })?;
         let token = self.token(&account).await?;
-        Ok((GitHub::new(&api_base(host), &token)?, account))
+        let client = Client::new(
+            service_of(account.provider),
+            host,
+            &token,
+            account.email.as_deref(),
+            None,
+        )?;
+        Ok((client, account))
     }
 
     /// A 401: the token was revoked or expired. Forget the cached copy so a new sign-in is
     /// picked up.
     pub(crate) fn rejected(&self, account: &Account) {
         self.tokens.lock().remove(&account.id);
+    }
+}
+
+pub(crate) fn service_of(p: Provider) -> Service {
+    match p {
+        Provider::Github => Service::Github,
+        Provider::Gitlab => Service::Gitlab,
+        Provider::Bitbucket => Service::Bitbucket,
     }
 }
 
@@ -165,14 +193,29 @@ pub fn accounts_list(hosting: State<'_, Hosting>) -> AccountList {
     }
 }
 
+/// Sign in with a token: GitHub or GitLab on any host, Bitbucket Cloud with the Atlassian
+/// account's email.
 #[tauri::command]
 pub async fn account_add_token(
     hosting: State<'_, Hosting>,
+    provider: Provider,
     host: String,
     token: String,
+    email: Option<String>,
 ) -> CmdResult<Account> {
-    let host = clean_host(&host)?;
-    hosting.add(&host, token.trim().to_owned()).await
+    let host = match provider {
+        Provider::Bitbucket => "bitbucket.org".to_owned(),
+        _ => clean_host(&host)?,
+    };
+    let email = email.map(|e| e.trim().to_owned()).filter(|e| !e.is_empty());
+    if provider == Provider::Bitbucket && email.is_none() {
+        return Err(CommandError::Other(
+            "Bitbucket needs the email of your Atlassian account with the token.".into(),
+        ));
+    }
+    hosting
+        .add(provider, &host, token.trim().to_owned(), email)
+        .await
 }
 
 /// Start signing in on github.com: a code for the user to enter there.
@@ -193,7 +236,9 @@ pub async fn account_sign_in_finish(
     }
     let result = device_wait(&web_base("github.com"), GITHUB_CLIENT_ID, &code, &cancel).await;
     hosting.sign_in.lock().take_if(|c| Arc::ptr_eq(c, &cancel));
-    hosting.add("github.com", result?).await
+    hosting
+        .add(Provider::Github, "github.com", result?, None)
+        .await
 }
 
 #[tauri::command]
@@ -226,8 +271,9 @@ pub struct HostedRemote {
     pub remote: String,
     pub repo: RemoteRepo,
     pub web_url: String,
-    /// GitHub: github.com, or a host with an account (GitHub Enterprise).
-    pub github: bool,
+    /// The hosting service: a well-known host, or one with an account (GitHub Enterprise,
+    /// self-managed GitLab). `None`: unknown.
+    pub service: Option<Service>,
     pub account: Option<Account>,
 }
 
@@ -245,7 +291,8 @@ pub(crate) fn hosted_remotes(
             let repo = parse_remote(&url)?;
             let account = accounts.for_host(&repo.host).cloned();
             Some(HostedRemote {
-                github: repo.host == "github.com" || account.is_some(),
+                service: Service::for_host(&repo.host)
+                    .or_else(|| account.as_ref().map(|a| service_of(a.provider))),
                 web_url: repo.web_url(),
                 remote,
                 repo,
@@ -272,12 +319,14 @@ pub(crate) async fn remote_client(
     hosting: &Hosting,
     id: u32,
     remote: &str,
-) -> CmdResult<(GitHub, Account, RemoteRepo)> {
+) -> CmdResult<(Client, Account, RemoteRepo)> {
     let r = hosted_remotes(repos, hosting, id)?
         .into_iter()
         .find(|r| r.remote == remote)
         .ok_or_else(|| {
-            CommandError::Other(format!("The remote {remote} is not a GitHub repository."))
+            CommandError::Other(format!(
+                "The remote {remote} is not on GitHub, GitLab or Bitbucket."
+            ))
         })?;
     let (client, account) = hosting.client(&r.repo.host).await?;
     Ok((client, account, r.repo))
@@ -285,7 +334,7 @@ pub(crate) async fn remote_client(
 
 /// Map a hosting error, dropping a rejected token from the cache.
 pub(crate) fn hosting_error(hosting: &Hosting, account: &Account, e: HostingError) -> CommandError {
-    if matches!(e, HostingError::Auth) {
+    if matches!(e, HostingError::Auth(_)) {
         hosting.rejected(account);
     }
     e.into()

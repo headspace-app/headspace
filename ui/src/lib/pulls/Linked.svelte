@@ -4,8 +4,9 @@
   import { openUrl } from '../ipc';
   import { linkify } from './pulls';
 
-  let { text, webUrl = null }: { text: string; webUrl?: string | null } = $props();
-  const parts = $derived(linkify(text, webUrl));
+  /** `issues`: where `#123` points (see `issuesBase`). */
+  let { text, issues = null }: { text: string; issues?: string | null } = $props();
+  const parts = $derived(linkify(text, issues));
 </script>
 
 {#each parts as p, i (i)}{#if p.url}<a

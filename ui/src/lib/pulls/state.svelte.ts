@@ -4,7 +4,7 @@ import * as ipc from '../ipc';
 import type { HostedRemote, PullState, PullSummary, PullView } from '../ipc';
 import type { RepoTab } from '../repo/repo.svelte';
 
-/** GitHub's page size for the list (see headspace-hosting). */
+/** The page size of the list (see headspace-hosting). */
 const PAGE = 50;
 
 export class PullsState {
@@ -28,7 +28,7 @@ export class PullsState {
   constructor(private repo: RepoTab) {}
 
   get hosted(): HostedRemote | null {
-    const all = this.repo.hosted.filter((r) => r.github);
+    const all = this.repo.hosted.filter((r) => r.service);
     return all.find((r) => r.remote === this.remote) ?? all[0] ?? null;
   }
 
@@ -71,6 +71,25 @@ export class PullsState {
     } finally {
       if (gen === this.#viewGeneration) this.viewLoading = false;
     }
+  }
+
+  /** Read the selected pull request again (after merging, commenting…), keeping the tab
+   *  and file; the list too. */
+  async refresh() {
+    const remote = this.hosted;
+    const number = this.selected;
+    void this.load();
+    if (number === null || !remote) return;
+    const gen = ++this.#viewGeneration;
+    try {
+      const v = await ipc.repoPullRequest(this.repo.id, remote.remote, number);
+      if (gen !== this.#viewGeneration) return;
+      this.view = v;
+      if (!v.files.some((f) => f.path === this.file)) this.file = v.files[0]?.path ?? null;
+    } catch (e) {
+      if (gen === this.#viewGeneration) this.viewError = String(e);
+    }
+    void this.repo.loadBranchPulls();
   }
 
   /** The list, filtered by title, number, author, branch or label. */

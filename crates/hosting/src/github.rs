@@ -15,7 +15,12 @@ use crate::time::parse_time;
 /// Most pages read for long lists (files, commits): 100 items each.
 const MAX_PAGES: usize = 10;
 
-fn http() -> Result<Client> {
+/// A GitHub error message, with the service's name in front.
+fn api(msg: impl std::fmt::Display) -> HostingError {
+    HostingError::Api(format!("GitHub: {msg}"))
+}
+
+pub(crate) fn http() -> Result<Client> {
     // reqwest is built without a bundled crypto provider: use ring.
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         #[allow(deprecated)]
@@ -29,7 +34,7 @@ fn http() -> Result<Client> {
         .map_err(|e| HostingError::Network(e.to_string()))
 }
 
-fn network(e: reqwest::Error) -> HostingError {
+pub(crate) fn network(e: reqwest::Error) -> HostingError {
     let host = e
         .url()
         .and_then(|u| u.host_str().map(str::to_owned))
@@ -149,6 +154,81 @@ pub struct NewPull {
     pub head: String,
     pub base: String,
     pub draft: bool,
+}
+
+/// A comment in a pull request's conversation.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Comment {
+    pub id: u64,
+    pub author: String,
+    pub body: String,
+    pub time: i64,
+    pub url: String,
+}
+
+/// A review comment on a line of a pull request's diff.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewComment {
+    pub id: u64,
+    pub author: String,
+    pub body: String,
+    pub time: i64,
+    pub url: String,
+    pub path: String,
+    /// The line in the current diff; `None` when the code changed since (outdated).
+    pub line: Option<u64>,
+    /// The line it was written on, in the diff of its commit.
+    pub original_line: Option<u64>,
+    /// `RIGHT` (the new file) or `LEFT` (the old file).
+    pub side: String,
+    /// The thread it belongs to, for grouping and replying (GitHub and Bitbucket: its first
+    /// comment's id; GitLab: the discussion's id).
+    pub thread: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewReviewComment {
+    pub body: String,
+    pub path: String,
+    /// The file's path before the pull request, when it was renamed.
+    #[serde(default)]
+    pub old_path: Option<String>,
+    pub line: u64,
+    /// `RIGHT` or `LEFT`.
+    pub side: String,
+    /// An unchanged line's number on the other side (GitLab wants both).
+    #[serde(default)]
+    pub other_line: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeMethod {
+    Merge,
+    Squash,
+    Rebase,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeRequest {
+    pub method: MergeMethod,
+    /// Merge and squash only; empty: GitHub's default.
+    pub title: String,
+    pub message: String,
+    /// The head commit the user saw: GitHub refuses if the branch moved since.
+    pub sha: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewEvent {
+    Approve,
+    RequestChanges,
+    Comment,
 }
 
 // ---- GitHub's shapes
@@ -313,6 +393,85 @@ struct RawMessage {
     message: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct RawComment {
+    id: u64,
+    user: Option<RawUser>,
+    #[serde(default)]
+    body: Option<String>,
+    created_at: String,
+    html_url: String,
+}
+
+impl RawComment {
+    fn comment(self) -> Comment {
+        Comment {
+            id: self.id,
+            author: self.user.map(|u| u.login).unwrap_or_default(),
+            body: self.body.unwrap_or_default(),
+            time: parse_time(&self.created_at),
+            url: self.html_url,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawReviewComment {
+    id: u64,
+    user: Option<RawUser>,
+    #[serde(default)]
+    body: Option<String>,
+    created_at: String,
+    html_url: String,
+    path: String,
+    line: Option<u64>,
+    original_line: Option<u64>,
+    side: Option<String>,
+    in_reply_to_id: Option<u64>,
+}
+
+impl RawReviewComment {
+    fn comment(self) -> ReviewComment {
+        ReviewComment {
+            id: self.id,
+            author: self.user.map(|u| u.login).unwrap_or_default(),
+            body: self.body.unwrap_or_default(),
+            time: parse_time(&self.created_at),
+            url: self.html_url,
+            path: self.path,
+            line: self.line,
+            original_line: self.original_line,
+            side: self.side.unwrap_or_else(|| "RIGHT".into()),
+            thread: self.in_reply_to_id.unwrap_or(self.id).to_string(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawRepoSettings {
+    #[serde(default = "yes")]
+    allow_merge_commit: bool,
+    #[serde(default = "yes")]
+    allow_squash_merge: bool,
+    #[serde(default = "yes")]
+    allow_rebase_merge: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn merge_methods(r: &RawRepoSettings) -> Vec<MergeMethod> {
+    [
+        (r.allow_merge_commit, MergeMethod::Merge),
+        (r.allow_squash_merge, MergeMethod::Squash),
+        (r.allow_rebase_merge, MergeMethod::Rebase),
+    ]
+    .into_iter()
+    .filter_map(|(on, m)| on.then_some(m))
+    .collect()
+}
+
 fn check_state(status: &str, conclusion: Option<&str>) -> CheckState {
     if status != "completed" {
         return CheckState::Pending;
@@ -349,7 +508,7 @@ impl GitHub {
     pub fn new(api: &str, token: &str) -> Result<Self> {
         let token = token.trim();
         if token.is_empty() {
-            return Err(HostingError::Auth);
+            return Err(HostingError::Auth("GitHub"));
         }
         Ok(Self {
             http: http()?,
@@ -383,14 +542,14 @@ impl GitHub {
             .and_then(|m| m.message)
             .unwrap_or_else(|| status.to_string());
         Err(match status {
-            StatusCode::UNAUTHORIZED => HostingError::Auth,
+            StatusCode::UNAUTHORIZED => HostingError::Auth("GitHub"),
             StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS if limited => {
-                HostingError::RateLimited
+                HostingError::RateLimited("GitHub")
             }
             StatusCode::NOT_FOUND => HostingError::NotFound(
                 "Not found on GitHub, or the signed-in account has no access to it.".into(),
             ),
-            _ => HostingError::Api(message),
+            _ => api(message),
         })
     }
 
@@ -399,7 +558,7 @@ impl GitHub {
             .await?
             .json()
             .await
-            .map_err(|e| HostingError::Api(format!("unexpected answer: {e}")))
+            .map_err(|e| api(format!("unexpected answer: {e}")))
     }
 
     /// Every page of a list (up to [`MAX_PAGES`] of 100).
@@ -549,16 +708,199 @@ impl GitHub {
             detail: s.description,
             url: s.target_url,
         }));
-        // Failures first, then pending, then the rest; by name within each.
-        out.sort_by_key(|c| {
-            let rank = match c.state {
-                CheckState::Failure => 0,
-                CheckState::Pending => 1,
-                _ => 2,
-            };
-            (rank, c.name.to_lowercase())
-        });
+        sort_checks(&mut out);
         Ok(out)
+    }
+
+    async fn send_json<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<T> {
+        self.send(self.request(method, path).json(body))
+            .await?
+            .json()
+            .await
+            .map_err(|e| api(format!("unexpected answer: {e}")))
+    }
+
+    /// The merge methods the repository allows (merge commit, squash, rebase).
+    pub async fn merge_methods(&self, owner: &str, repo: &str) -> Result<Vec<MergeMethod>> {
+        let r: RawRepoSettings = self.get(&format!("/repos/{owner}/{repo}")).await?;
+        Ok(merge_methods(&r))
+    }
+
+    pub async fn merge_pull(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+        m: &MergeRequest,
+    ) -> Result<()> {
+        let mut body = serde_json::json!({
+            "merge_method": match m.method {
+                MergeMethod::Merge => "merge",
+                MergeMethod::Squash => "squash",
+                MergeMethod::Rebase => "rebase",
+            },
+            "sha": m.sha,
+        });
+        if m.method != MergeMethod::Rebase {
+            if !m.title.trim().is_empty() {
+                body["commit_title"] = m.title.trim().into();
+            }
+            if !m.message.trim().is_empty() {
+                body["commit_message"] = m.message.trim().into();
+            }
+        }
+        self.send(
+            self.request(
+                Method::PUT,
+                &format!("/repos/{owner}/{repo}/pulls/{number}/merge"),
+            )
+            .json(&body),
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Close or reopen a pull request.
+    pub async fn set_pull_open(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+        open: bool,
+    ) -> Result<PullSummary> {
+        let raw: RawPull = self
+            .send_json(
+                Method::PATCH,
+                &format!("/repos/{owner}/{repo}/pulls/{number}"),
+                &serde_json::json!({ "state": if open { "open" } else { "closed" } }),
+            )
+            .await?;
+        Ok(raw.summary())
+    }
+
+    /// Delete a branch of the repository (after merging its pull request).
+    pub async fn delete_branch(&self, owner: &str, repo: &str, branch: &str) -> Result<()> {
+        self.send(self.request(
+            Method::DELETE,
+            &format!("/repos/{owner}/{repo}/git/refs/heads/{branch}"),
+        ))
+        .await
+        .map(drop)
+    }
+
+    /// The conversation: comments on the pull request as a whole, oldest first.
+    pub async fn comments(&self, owner: &str, repo: &str, number: u64) -> Result<Vec<Comment>> {
+        let raw: Vec<RawComment> = self
+            .get_all(&format!("/repos/{owner}/{repo}/issues/{number}/comments"))
+            .await?;
+        Ok(raw.into_iter().map(RawComment::comment).collect())
+    }
+
+    pub async fn add_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+        body: &str,
+    ) -> Result<Comment> {
+        let raw: RawComment = self
+            .send_json(
+                Method::POST,
+                &format!("/repos/{owner}/{repo}/issues/{number}/comments"),
+                &serde_json::json!({ "body": body }),
+            )
+            .await?;
+        Ok(raw.comment())
+    }
+
+    /// Comments on lines of the diff, oldest first.
+    pub async fn review_comments(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+    ) -> Result<Vec<ReviewComment>> {
+        let raw: Vec<RawReviewComment> = self
+            .get_all(&format!("/repos/{owner}/{repo}/pulls/{number}/comments"))
+            .await?;
+        Ok(raw.into_iter().map(RawReviewComment::comment).collect())
+    }
+
+    /// Comment on a line of the diff at the head commit `sha`.
+    pub async fn add_review_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+        sha: &str,
+        new: &NewReviewComment,
+    ) -> Result<ReviewComment> {
+        let raw: RawReviewComment = self
+            .send_json(
+                Method::POST,
+                &format!("/repos/{owner}/{repo}/pulls/{number}/comments"),
+                &serde_json::json!({
+                    "body": new.body,
+                    "commit_id": sha,
+                    "path": new.path,
+                    "line": new.line,
+                    "side": new.side,
+                }),
+            )
+            .await?;
+        Ok(raw.comment())
+    }
+
+    /// Answer a review comment thread (its first comment's id).
+    pub async fn reply_review_comment(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+        thread: &str,
+        body: &str,
+    ) -> Result<ReviewComment> {
+        let to: u64 = thread
+            .parse()
+            .map_err(|_| api(format!("not a comment thread: {thread}")))?;
+        let raw: RawReviewComment = self
+            .send_json(
+                Method::POST,
+                &format!("/repos/{owner}/{repo}/pulls/{number}/comments/{to}/replies"),
+                &serde_json::json!({ "body": body }),
+            )
+            .await?;
+        Ok(raw.comment())
+    }
+
+    /// Approve, request changes or comment, with an optional summary.
+    pub async fn submit_review(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: u64,
+        event: ReviewEvent,
+        body: &str,
+    ) -> Result<()> {
+        let event = match event {
+            ReviewEvent::Approve => "APPROVE",
+            ReviewEvent::RequestChanges => "REQUEST_CHANGES",
+            ReviewEvent::Comment => "COMMENT",
+        };
+        self.send(
+            self.request(
+                Method::POST,
+                &format!("/repos/{owner}/{repo}/pulls/{number}/reviews"),
+            )
+            .json(&serde_json::json!({ "event": event, "body": body })),
+        )
+        .await
+        .map(drop)
     }
 
     pub async fn create_pull(&self, owner: &str, repo: &str, new: &NewPull) -> Result<PullSummary> {
@@ -577,9 +919,21 @@ impl GitHub {
             .await?
             .json()
             .await
-            .map_err(|e| HostingError::Api(format!("unexpected answer: {e}")))?;
+            .map_err(|e| api(format!("unexpected answer: {e}")))?;
         Ok(raw.summary())
     }
+}
+
+/// Failures first, then pending, then the rest; by name within each.
+pub(crate) fn sort_checks(checks: &mut [Check]) {
+    checks.sort_by_key(|c| {
+        let rank = match c.state {
+            CheckState::Failure => 0,
+            CheckState::Pending => 1,
+            _ => 2,
+        };
+        (rank, c.name.to_lowercase())
+    });
 }
 
 fn latest_reviews(raw: Vec<RawReview>) -> Vec<Review> {
@@ -632,8 +986,8 @@ struct RawToken {
 /// Ask for a code to show the user. `web` is `https://github.com` (or a test server).
 pub async fn device_start(web: &str, client_id: &str) -> Result<DeviceCode> {
     if client_id.is_empty() {
-        return Err(HostingError::Api(
-            "browser sign-in is not set up in this build; use a token".into(),
+        return Err(api(
+            "browser sign-in is not set up in this build; use a token",
         ));
     }
     let resp = http()?
@@ -644,14 +998,11 @@ pub async fn device_start(web: &str, client_id: &str) -> Result<DeviceCode> {
         .await
         .map_err(network)?;
     if !resp.status().is_success() {
-        return Err(HostingError::Api(format!(
-            "sign-in could not start ({})",
-            resp.status()
-        )));
+        return Err(api(format!("sign-in could not start ({})", resp.status())));
     }
     resp.json()
         .await
-        .map_err(|e| HostingError::Api(format!("unexpected answer: {e}")))
+        .map_err(|e| api(format!("unexpected answer: {e}")))
 }
 
 /// Wait until the user approves the code on GitHub, polling as often as GitHub allows.
@@ -690,7 +1041,7 @@ pub async fn device_wait(
             .map_err(network)?
             .json()
             .await
-            .map_err(|e| HostingError::Api(format!("unexpected answer: {e}")))?;
+            .map_err(|e| api(format!("unexpected answer: {e}")))?;
         if let Some(token) = t.access_token {
             return Ok(token);
         }
@@ -699,8 +1050,8 @@ pub async fn device_wait(
             Some("slow_down") => interval = t.interval.unwrap_or(interval + 5),
             Some("expired_token") => return Err(HostingError::Expired),
             Some("access_denied") => return Err(HostingError::Denied),
-            Some(other) => return Err(HostingError::Api(other.replace('_', " "))),
-            None => return Err(HostingError::Api("no token in the answer".into())),
+            Some(other) => return Err(api(other.replace('_', " "))),
+            None => return Err(api("no token in the answer")),
         }
     }
 }
@@ -735,6 +1086,38 @@ mod tests {
             .map(|r| (r.author.as_str(), r.state.as_str()))
             .collect();
         assert_eq!(states, [("ann", "APPROVED"), ("bob", "APPROVED")]);
+    }
+
+    #[test]
+    fn reads_comments_and_merge_settings() {
+        let c: RawReviewComment = serde_json::from_str(
+            r#"{"id": 7, "user": {"login": "ann"}, "body": "Nit", "created_at": "2024-01-02T00:00:00Z",
+                "html_url": "https://github.com/o/r/pull/1#discussion_r7", "path": "src/a.rs",
+                "line": null, "original_line": 12, "side": "RIGHT", "in_reply_to_id": 5,
+                "position": null, "diff_hunk": "@@ -1 +1 @@"}"#,
+        )
+        .unwrap();
+        let c = c.comment();
+        assert_eq!(
+            (c.id, c.author.as_str(), c.line, c.original_line),
+            (7, "ann", None, Some(12))
+        );
+        assert_eq!((c.side.as_str(), c.thread.as_str()), ("RIGHT", "5"));
+
+        let i: RawComment = serde_json::from_str(
+            r#"{"id": 3, "user": null, "body": null, "created_at": "2024-01-02T00:00:00Z",
+                "html_url": "https://github.com/o/r/pull/1#issuecomment-3"}"#,
+        )
+        .unwrap();
+        assert_eq!(i.comment().body, "");
+
+        let r: RawRepoSettings =
+            serde_json::from_str(r#"{"allow_merge_commit": false, "allow_rebase_merge": true}"#)
+                .unwrap();
+        assert_eq!(
+            merge_methods(&r),
+            [MergeMethod::Squash, MergeMethod::Rebase]
+        );
     }
 
     #[test]

@@ -544,13 +544,18 @@ export const repoResolveFile = (id: RepoId, path: string, content: string) =>
 
 export const openUrl = (url: string) => invoke<void>('open_url', { url });
 
+/** A hosting service: GitHub (and GitHub Enterprise), GitLab (and self-managed), Bitbucket Cloud. */
+export type Service = 'github' | 'gitlab' | 'bitbucket';
+
 export interface Account {
-  /** `github:<host>:<login>`. */
+  /** `<service>:<host>:<login>`. */
   id: string;
-  provider: 'github';
+  provider: Service;
   host: string;
   login: string;
   name: string | null;
+  /** Bitbucket: the Atlassian account's email. */
+  email?: string | null;
 }
 
 export interface AccountList {
@@ -568,7 +573,8 @@ export interface DeviceCode {
 }
 
 export const accountsList = () => invoke<AccountList>('accounts_list');
-export const accountAddToken = (host: string, token: string) => invoke<Account>('account_add_token', { host, token });
+export const accountAddToken = (provider: Service, host: string, token: string, email: string | null) =>
+  invoke<Account>('account_add_token', { provider, host, token, email });
 export const accountSignInStart = () => invoke<DeviceCode>('account_sign_in_start');
 export const accountSignInFinish = (code: DeviceCode) => invoke<Account>('account_sign_in_finish', { code });
 export const accountSignInCancel = () => invoke<void>('account_sign_in_cancel');
@@ -584,8 +590,8 @@ export interface HostedRemote {
   remote: string;
   repo: RemoteRepo;
   webUrl: string;
-  /** On github.com, or on a host with a signed-in account. */
-  github: boolean;
+  /** A well-known host, or one with a signed-in account; null: not a known service. */
+  service: Service | null;
   account: Account | null;
 }
 
@@ -656,7 +662,44 @@ export interface PullView {
   reviews: Review[];
   checks: Check[];
   checksError: string | null;
+  comments: Comment[];
+  reviewComments: ReviewComment[];
+  mergeMethods: MergeMethod[];
 }
+
+export interface Comment {
+  id: number;
+  author: string;
+  body: string;
+  time: number;
+  url: string;
+}
+
+/** A comment on a line of a pull request's diff. */
+export interface ReviewComment extends Comment {
+  path: string;
+  /** The line in the current diff; null when the code changed since (outdated). */
+  line: number | null;
+  originalLine: number | null;
+  side: 'RIGHT' | 'LEFT';
+  /** The thread it is in (its first comment's id; GitLab: the discussion's id). */
+  thread: string;
+}
+
+/** A new comment on a diff line. */
+export interface NewLineComment {
+  body: string;
+  path: string;
+  /** The path before the pull request, when renamed. */
+  oldPath: string | null;
+  line: number;
+  side: 'RIGHT' | 'LEFT';
+  /** An unchanged line's number on the other side. */
+  otherLine: number | null;
+}
+
+export type MergeMethod = 'merge' | 'squash' | 'rebase';
+export type ReviewEvent = 'approve' | 'requestChanges' | 'comment';
 
 export interface NewPull {
   title: string;
@@ -674,6 +717,30 @@ export interface PullDefaults {
 export const repoHostedRemotes = (id: RepoId) => invoke<HostedRemote[]>('repo_hosted_remotes', { id });
 export const repoPullRequests = (id: RepoId, remote: string, state: PullState, page: number) =>
   invoke<PullSummary[]>('repo_pull_requests', { id, remote, state, page });
+export const repoMergePullRequest = (
+  id: RepoId,
+  remote: string,
+  number: number,
+  merge: { method: MergeMethod; title: string; message: string; sha: string },
+  deleteBranch: string | null,
+) => invoke<void>('repo_merge_pull_request', { id, remote, number, merge, deleteBranch });
+export const repoSetPullRequestOpen = (id: RepoId, remote: string, number: number, open: boolean) =>
+  invoke<PullSummary>('repo_set_pull_request_open', { id, remote, number, open });
+export const repoPullRequestComment = (id: RepoId, remote: string, number: number, body: string) =>
+  invoke<Comment>('repo_pull_request_comment', { id, remote, number, body });
+/** A comment on a diff line, or (with `thread`) an answer in that thread. */
+export const repoPullRequestLineComment = (
+  id: RepoId,
+  remote: string,
+  number: number,
+  sha: string,
+  comment: NewLineComment,
+  thread: string | null,
+) => invoke<ReviewComment>('repo_pull_request_line_comment', { id, remote, number, sha, comment, thread });
+export const repoPullRequestReview = (id: RepoId, remote: string, number: number, event: ReviewEvent, body: string) =>
+  invoke<void>('repo_pull_request_review', { id, remote, number, event, body });
+/** Open pull requests of the hosted remotes with an account, for the branch list. */
+export const repoBranchPullRequests = (id: RepoId) => invoke<{ remote: string; pull: PullSummary }[]>('repo_branch_pull_requests', { id });
 export const repoPullRequest = (id: RepoId, remote: string, number: number) =>
   invoke<PullView>('repo_pull_request', { id, remote, number });
 export const repoCreatePullRequest = (id: RepoId, remote: string, pull: NewPull) =>
@@ -686,9 +753,11 @@ export const repoCheckoutPullRequest = (
   remote: string,
   number: number,
   head: string | null,
+  headRepo: string | null,
+  headRef: string,
   branch: string,
   onProgress: (l: string) => void,
-) => invoke<boolean>('repo_checkout_pull_request', { id, remote, number, head, branch, progress: channel(onProgress) });
+) => invoke<boolean>('repo_checkout_pull_request', { id, remote, number, head, headRepo, headRef, branch, progress: channel(onProgress) });
 
 // ---- Repository Manager, Preferences (Phase 7)
 
@@ -696,7 +765,9 @@ export interface RemoteLink {
   name: string;
   url: string;
   webUrl: string | null;
-  github: boolean;
+  /** On GitHub, GitLab or Bitbucket: their Issues and Pull Requests pages. */
+  issuesUrl: string | null;
+  pullsUrl: string | null;
 }
 
 export interface RepoSummary {

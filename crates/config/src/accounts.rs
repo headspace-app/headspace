@@ -12,29 +12,46 @@ use crate::atomic::write_atomic;
 #[serde(rename_all = "camelCase")]
 pub enum Provider {
     Github,
+    Gitlab,
+    Bitbucket,
+}
+
+impl Provider {
+    fn key(self) -> &'static str {
+        match self {
+            Provider::Github => "github",
+            Provider::Gitlab => "gitlab",
+            Provider::Bitbucket => "bitbucket",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
-    /// `github:<host>:<login>`; also names the token in the password store.
+    /// `<provider>:<host>:<login>`; also names the token in the password store.
     pub id: String,
     pub provider: Provider,
-    /// `github.com`, or a GitHub Enterprise host.
+    /// `github.com`, `gitlab.com`, `bitbucket.org`, or a GitHub Enterprise or self-managed
+    /// GitLab host.
     pub host: String,
     pub login: String,
     pub name: Option<String>,
+    /// Bitbucket: the Atlassian account's email, which its API wants with the token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
 }
 
 impl Account {
     pub fn new(provider: Provider, host: &str, login: &str, name: Option<String>) -> Self {
         let host = host.trim().to_lowercase();
         Self {
-            id: format!("github:{host}:{login}"),
+            id: format!("{}:{host}:{login}", provider.key()),
             provider,
             host,
             login: login.to_owned(),
             name,
+            email: None,
         }
     }
 }
@@ -106,7 +123,11 @@ mod tests {
             "bob",
             None,
         ));
-        assert_eq!(a.accounts.len(), 2);
+        let mut bb = Account::new(Provider::Bitbucket, "bitbucket.org", "cy", None);
+        bb.email = Some("cy@example.com".into());
+        a.upsert(bb);
+        assert_eq!(a.accounts[2].id, "bitbucket:bitbucket.org:cy");
+        assert_eq!(a.accounts.len(), 3);
         assert_eq!(a.accounts[0].id, "github:github.com:ann");
         assert_eq!(a.accounts[0].name.as_deref(), Some("Ann"));
         a.save(&path).unwrap();

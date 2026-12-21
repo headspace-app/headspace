@@ -1,37 +1,55 @@
 <script lang="ts">
-  // Sign in to GitHub: with the browser (a code to enter on github.com, which Headspace
-  // waits on), or with a personal access token (also for GitHub Enterprise). The token is
-  // checked with GitHub, then kept in the system's password store.
+  // Sign in to a hosting service. GitHub: with the browser (a code to enter on github.com,
+  // which Headspace waits on), or a personal access token (also for GitHub Enterprise).
+  // GitLab (also self-managed): a personal access token. Bitbucket Cloud: an Atlassian API
+  // token with the account's email. The token is checked with the service, then kept in the
+  // system's password store.
   import { Copy, ExternalLink } from '@lucide/svelte';
   import { writeText } from '../clipboard';
+  import { SERVICES, defaultHost, serviceName, tokenHelp } from '../hosting';
   import * as ipc from '../ipc';
-  import type { DeviceCode } from '../ipc';
-  import { accounts, tokenPage } from './accounts.svelte';
+  import type { DeviceCode, Service } from '../ipc';
+  import { accounts } from './accounts.svelte';
 
   let dialog: HTMLDialogElement;
+  let service = $state<Service>('github');
   let mode = $state<'browser' | 'token'>('browser');
   let host = $state('github.com');
   let token = $state('');
+  let email = $state('');
   let code = $state<DeviceCode | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
   let copied = $state(false);
 
-  const enterprise = $derived(host.trim().toLowerCase() !== 'github.com');
+  const name = $derived(serviceName(service));
+  const ownServer = $derived(host.trim().toLowerCase() !== defaultHost(service));
+  const help = $derived(tokenHelp(service, host.trim() || defaultHost(service)));
+  const browser = $derived(service === 'github' && accounts.browserSignIn);
 
   $effect(() => {
     const req = accounts.signIn;
     if (req && !dialog.open) {
-      host = req.host;
+      service = req.service ?? 'github';
+      host = req.host ?? defaultHost(service);
       token = '';
+      email = '';
       code = null;
       error = null;
       busy = false;
-      mode = accounts.browserSignIn && req.host === 'github.com' ? 'browser' : 'token';
+      mode = service === 'github' && accounts.browserSignIn && host === 'github.com' ? 'browser' : 'token';
       dialog.showModal();
     }
     if (!req && dialog.open) dialog.close();
   });
+
+  function pick(s: Service) {
+    if (busy) return;
+    service = s;
+    host = defaultHost(s);
+    error = null;
+    mode = s === 'github' && accounts.browserSignIn ? 'browser' : 'token';
+  }
 
   function close() {
     if (code) void ipc.accountSignInCancel();
@@ -61,7 +79,7 @@
     error = null;
     busy = true;
     try {
-      accounts.added(await ipc.accountAddToken(host, token));
+      accounts.added(await ipc.accountAddToken(service, host, token, service === 'bitbucket' ? email : null));
       accounts.signIn = null;
     } catch (err) {
       error = String(err);
@@ -79,16 +97,22 @@
 </script>
 
 <dialog bind:this={dialog} onclose={close} aria-labelledby="sign-in-title">
-  <h2 id="sign-in-title">Sign in to GitHub</h2>
+  <h2 id="sign-in-title">Sign in to {name}</h2>
 
-  {#if accounts.browserSignIn}
-    <div class="segmented" role="tablist">
+  <div class="segmented" role="tablist" aria-label="Service">
+    {#each SERVICES as s (s)}
+      <button role="tab" aria-selected={service === s} class:on={service === s} disabled={busy} onclick={() => pick(s)}>{serviceName(s)}</button>
+    {/each}
+  </div>
+
+  {#if browser}
+    <div class="segmented" role="tablist" aria-label="How">
       <button role="tab" aria-selected={mode === 'browser'} class:on={mode === 'browser'} disabled={busy} onclick={() => (mode = 'browser')}>Browser</button>
       <button role="tab" aria-selected={mode === 'token'} class:on={mode === 'token'} disabled={busy && !code} onclick={() => (mode = 'token')}>Token</button>
     </div>
   {/if}
 
-  {#if mode === 'browser'}
+  {#if browser && mode === 'browser'}
     {#if code}
       <p>Enter this code on GitHub, in the page that just opened:</p>
       <div class="code">
@@ -110,23 +134,32 @@
     </div>
   {:else}
     <form onsubmit={addToken}>
+      {#if service !== 'bitbucket'}
+        <label class="field">
+          <span class="legend">Server</span>
+          <input type="text" bind:value={host} placeholder={defaultHost(service)} spellcheck="false" autocomplete="off" />
+          {#if ownServer}<span class="hint">{service === 'github' ? 'GitHub Enterprise' : 'Self-managed GitLab'}: the server's name, like {service}.example.com.</span>{/if}
+        </label>
+      {:else}
+        <label class="field">
+          <span class="legend">Atlassian account email</span>
+          <input type="email" bind:value={email} placeholder="you@example.com" spellcheck="false" autocomplete="off" />
+          <span class="hint">Bitbucket's API wants it with the token.</span>
+        </label>
+      {/if}
       <label class="field">
-        <span class="legend">Server</span>
-        <input type="text" bind:value={host} placeholder="github.com" spellcheck="false" autocomplete="off" />
-        {#if enterprise}<span class="hint">GitHub Enterprise: the server's name, like github.example.com.</span>{/if}
-      </label>
-      <label class="field">
-        <span class="legend">Personal access token</span>
-        <input type="password" bind:value={token} placeholder="ghp_…" spellcheck="false" autocomplete="off" />
+        <span class="legend">{service === 'bitbucket' ? 'API token' : 'Personal access token'}</span>
+        <input type="password" bind:value={token} placeholder={help.placeholder} spellcheck="false" autocomplete="off" />
         <span class="hint">
-          Needs the <span class="mono">repo</span> and <span class="mono">read:org</span> scopes.
-          <button type="button" class="link" onclick={() => void ipc.openUrl(tokenPage(host.trim() || 'github.com'))}>Create a token <ExternalLink size={11} /></button>
+          Needs the {#each help.scopes as sc, i (sc)}{i ? (i === help.scopes.length - 1 ? ' and ' : ', ') : ''}<span class="mono">{sc}</span>{/each}
+          {help.scopes.length === 1 ? 'scope' : 'scopes'}.
+          <button type="button" class="link" onclick={() => void ipc.openUrl(help.url)}>Create a token <ExternalLink size={11} /></button>
         </span>
       </label>
       {#if error}<p class="error">{error}</p>{/if}
       <div class="footer">
         <button type="button" class="btn" onclick={() => (accounts.signIn = null)}>Cancel</button>
-        <button class="btn primary" disabled={busy || !token.trim() || !host.trim()}>{busy ? 'Checking…' : 'Sign In'}</button>
+        <button class="btn primary" disabled={busy || !token.trim() || (service === 'bitbucket' ? !email.trim() : !host.trim())}>{busy ? 'Checking…' : 'Sign In'}</button>
       </div>
     </form>
   {/if}
@@ -134,7 +167,7 @@
 
 <style>
   dialog {
-    width: 400px;
+    width: 420px;
     padding: 20px;
     color: var(--fg);
     background: var(--bg-elevated);
@@ -155,7 +188,7 @@
   }
   .segmented {
     display: flex;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
     padding: 2px;
     background: var(--bg-chip);
     border: 1px solid var(--border);

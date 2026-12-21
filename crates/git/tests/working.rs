@@ -297,7 +297,16 @@ fn recent_messages_are_yours_newest_first() {
     let commit = |file: &str, message: &str, email: &str| {
         write(d, file, message);
         git(d, &["add", "."]);
-        git(d, &["-c", &format!("user.email={email}"), "commit", "-qm", message]);
+        git(
+            d,
+            &[
+                "-c",
+                &format!("user.email={email}"),
+                "commit",
+                "-qm",
+                message,
+            ],
+        );
     };
     commit("b.txt", "Fix the build\n\nDetails here", "TEST@example.com");
     commit("c.txt", "Someone else's change", "other@example.com");

@@ -1,86 +1,16 @@
 //! The GitHub client against a small local server that answers like GitHub's API.
 
-use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+mod common;
+
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+
+use common::{ok, serve};
 
 use headspace_hosting::{
-    CheckState, DeviceCode, GitHub, HostingError, NewPull, PullState, device_wait,
+    CheckState, DeviceCode, GitHub, HostingError, MergeMethod, MergeRequest, NewPull,
+    NewReviewComment, PullState, ReviewEvent, device_wait,
 };
 use serde_json::json;
-
-type Route = (u16, String);
-/// A request as received: `METHOD path`, its Authorization header and its body.
-type Seen = Arc<Mutex<Vec<(String, Option<String>, String)>>>;
-
-/// Answers `METHOD path?query` from `routes` (a route may hold several answers, used in turn;
-/// the last one repeats). Every request is recorded with its auth header and body.
-struct Server {
-    url: String,
-    seen: Seen,
-}
-
-fn serve(routes: Vec<(&str, Vec<Route>)>) -> Server {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let routes: Arc<Mutex<HashMap<String, Vec<Route>>>> = Arc::new(Mutex::new(
-        routes.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
-    ));
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let log = seen.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            if reader.read_line(&mut line).is_err() || line.is_empty() {
-                continue;
-            }
-            let mut parts = line.split_whitespace();
-            let key = format!("{} {}", parts.next().unwrap(), parts.next().unwrap());
-            let (mut auth, mut length) = (None, 0usize);
-            loop {
-                let mut h = String::new();
-                reader.read_line(&mut h).unwrap();
-                let h = h.trim_end();
-                if h.is_empty() {
-                    break;
-                }
-                let (name, value) = h.split_once(':').unwrap();
-                match name.to_ascii_lowercase().as_str() {
-                    "authorization" => auth = Some(value.trim().to_owned()),
-                    "content-length" => length = value.trim().parse().unwrap(),
-                    _ => {}
-                }
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            log.lock()
-                .unwrap()
-                .push((key.clone(), auth, String::from_utf8(body).unwrap()));
-            let (status, text) = {
-                let mut r = routes.lock().unwrap();
-                match r.get_mut(&key) {
-                    Some(list) if list.len() > 1 => list.remove(0),
-                    Some(list) => list[0].clone(),
-                    None => (404, json!({"message": "Not Found"}).to_string()),
-                }
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
-                text.len()
-            );
-        }
-    });
-    Server { url, seen }
-}
-
-fn ok(v: serde_json::Value) -> Vec<Route> {
-    vec![(200, v.to_string())]
-}
 
 fn pull(number: u64, merged: bool) -> serde_json::Value {
     json!({
@@ -225,7 +155,7 @@ async fn reports_errors_people_can_act_on() {
         ),
     ]);
     let gh = GitHub::new(&s.url, "t").unwrap();
-    assert!(matches!(gh.user().await, Err(HostingError::Auth)));
+    assert!(matches!(gh.user().await, Err(HostingError::Auth(_))));
     assert!(matches!(
         gh.pull("o", "app", 5).await,
         Err(HostingError::NotFound(_))
@@ -240,7 +170,7 @@ async fn reports_errors_people_can_act_on() {
         draft: true,
     };
     match gh.create_pull("o", "app", &new).await {
-        Err(HostingError::Api(m)) => assert_eq!(m, "Validation Failed"),
+        Err(HostingError::Api(m)) => assert_eq!(m, "GitHub: Validation Failed"),
         other => panic!("{other:?}"),
     }
     let created = gh.create_pull("o", "app", &new).await.unwrap();
@@ -288,4 +218,105 @@ async fn device_flow_polls_until_approved() {
     assert!(matches!(r, Err(HostingError::Denied)));
     let r = device_wait(&denied.url, "client", &code, &AtomicBool::new(true)).await;
     assert!(matches!(r, Err(HostingError::Cancelled)));
+}
+
+#[tokio::test]
+async fn merges_closes_and_comments() {
+    let comment = |id: u64, body: &str| {
+        json!({"id": id, "user": {"login": "ann"}, "body": body, "created_at": "2024-01-02T00:00:00Z",
+               "html_url": "https://github.com/o/r/pull/7", "path": "a.rs", "line": 3, "original_line": 3,
+               "side": "RIGHT", "in_reply_to_id": null})
+    };
+    let server = serve(vec![
+        (
+            "PUT /repos/o/r/pulls/7/merge",
+            ok(json!({"merged": true, "sha": "abc"})),
+        ),
+        ("PATCH /repos/o/r/pulls/7", ok(pull(7, false))),
+        (
+            "DELETE /repos/o/r/git/refs/heads/feature/x",
+            vec![(204, String::new())],
+        ),
+        (
+            "POST /repos/o/r/issues/7/comments",
+            ok(comment(1, "Looks good")),
+        ),
+        ("POST /repos/o/r/pulls/7/comments", ok(comment(2, "Here"))),
+        (
+            "POST /repos/o/r/pulls/7/comments/2/replies",
+            ok(comment(3, "Fixed")),
+        ),
+        ("POST /repos/o/r/pulls/7/reviews", ok(json!({"id": 9}))),
+        (
+            "GET /repos/o/r/pulls/7/comments?per_page=100&page=1",
+            ok(json!([comment(2, "Here")])),
+        ),
+    ]);
+    let gh = GitHub::new(&server.url, "tok").unwrap();
+
+    gh.merge_pull(
+        "o",
+        "r",
+        7,
+        &MergeRequest {
+            method: MergeMethod::Squash,
+            title: "Add x (#7)".into(),
+            message: String::new(),
+            sha: "abc".into(),
+        },
+    )
+    .await
+    .unwrap();
+    gh.set_pull_open("o", "r", 7, false).await.unwrap();
+    gh.delete_branch("o", "r", "feature/x").await.unwrap();
+    assert_eq!(
+        gh.add_comment("o", "r", 7, "Looks good")
+            .await
+            .unwrap()
+            .body,
+        "Looks good"
+    );
+    let c = gh
+        .add_review_comment(
+            "o",
+            "r",
+            7,
+            "abc",
+            &NewReviewComment {
+                body: "Here".into(),
+                path: "a.rs".into(),
+                old_path: None,
+                line: 3,
+                side: "RIGHT".into(),
+                other_line: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(c.line, Some(3));
+    gh.reply_review_comment("o", "r", 7, "2", "Fixed")
+        .await
+        .unwrap();
+    gh.submit_review("o", "r", 7, ReviewEvent::RequestChanges, "Please fix")
+        .await
+        .unwrap();
+    assert_eq!(gh.review_comments("o", "r", 7).await.unwrap().len(), 1);
+
+    let seen = server.seen.lock().unwrap();
+    let body = |key: &str| -> serde_json::Value {
+        serde_json::from_str(&seen.iter().find(|s| s.0 == key).unwrap().2).unwrap()
+    };
+    assert_eq!(
+        body("PUT /repos/o/r/pulls/7/merge"),
+        json!({"merge_method": "squash", "sha": "abc", "commit_title": "Add x (#7)"})
+    );
+    assert_eq!(body("PATCH /repos/o/r/pulls/7"), json!({"state": "closed"}));
+    assert_eq!(
+        body("POST /repos/o/r/pulls/7/comments"),
+        json!({"body": "Here", "commit_id": "abc", "path": "a.rs", "line": 3, "side": "RIGHT"})
+    );
+    assert_eq!(
+        body("POST /repos/o/r/pulls/7/reviews"),
+        json!({"event": "REQUEST_CHANGES", "body": "Please fix"})
+    );
 }

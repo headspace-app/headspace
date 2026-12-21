@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Check, HostedRemote, PullSummary } from '../ipc';
-import { checkoutTarget, checksSummary, humanize, linkify, pullHead, reviewSummary } from './pulls';
+import { checkoutTarget, checksSummary, groupThreads, humanize, linkify, pullHead, reviewSummary } from './pulls';
 
 const remote = (name: string, owner: string, repo = 'app', host = 'github.com'): HostedRemote => ({
   remote: name,
   repo: { host, owner, name: repo },
   webUrl: `https://${host}/${owner}/${repo}`,
-  github: true,
+  service: 'github',
   account: null,
 });
 
@@ -66,21 +66,29 @@ describe('pull requests', () => {
 
   it('links URLs and issue numbers', () => {
     const web = 'https://github.com/o/r';
-    expect(linkify('Fix #12 (see #3).', web)).toEqual([
+    expect(linkify('Fix #12 (see #3).', `${web}/issues`)).toEqual([
       { text: 'Fix ' },
       { text: '#12', url: `${web}/issues/12` },
       { text: ' (see ' },
       { text: '#3', url: `${web}/issues/3` },
       { text: ').' },
     ]);
-    expect(linkify('(#4)', web)[1]).toEqual({ text: '#4', url: `${web}/issues/4` });
+    expect(linkify('(#4)', `${web}/issues`)[1]).toEqual({ text: '#4', url: `${web}/issues/4` });
     expect(linkify('Docs: https://example.com/a?b=1.', null)).toEqual([
       { text: 'Docs: ' },
       { text: 'https://example.com/a?b=1', url: 'https://example.com/a?b=1' },
       { text: '.' },
     ]);
     expect(linkify('a#1 and #2', null)).toEqual([{ text: 'a#1 and #2' }]);
-    expect(linkify('a#1', web)).toEqual([{ text: 'a#1' }]);
-    expect(linkify('', web)).toEqual([]);
+    expect(linkify('a#1', `${web}/issues`)).toEqual([{ text: 'a#1' }]);
+    expect(linkify('', `${web}/issues`)).toEqual([]);
+  });
+});
+
+describe('groupThreads', () => {
+  it('keeps each thread together, in the order threads started', () => {
+    const c = (id: number, thread: string) => ({ id, thread });
+    expect(groupThreads([c(1, 'a'), c(2, 'b'), c(3, 'a'), c(4, 'd9')])).toEqual([[c(1, 'a'), c(3, 'a')], [c(2, 'b')], [c(4, 'd9')]]);
+    expect(groupThreads([])).toEqual([]);
   });
 });

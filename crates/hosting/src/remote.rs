@@ -7,6 +7,7 @@ use serde::Serialize;
 pub struct RemoteRepo {
     /// Lowercase, without port or user (`github.com`).
     pub host: String,
+    /// The owner or workspace; on GitLab, the group path (`group/subgroup`).
     pub owner: String,
     pub name: String,
 }
@@ -44,27 +45,27 @@ pub fn parse_remote(url: &str) -> Option<RemoteRepo> {
         .next()?
         .trim_start_matches("www.")
         .to_lowercase();
-    let mut parts = path
+    let mut parts: Vec<&str> = path
         .trim_matches('/')
         .trim_end_matches(".git")
         .split('/')
-        .filter(|p| !p.is_empty());
-    let owner = parts.next()?.to_owned();
-    let name = parts.next()?.to_owned();
-    // Only owner/name (GitHub has no deeper repository paths).
-    if parts.next().is_some() || host.is_empty() {
+        .filter(|p| !p.is_empty())
+        .collect();
+    // owner/name, or group/subgroup/…/name (GitLab).
+    let name = parts.pop()?.to_owned();
+    if parts.is_empty() || host.is_empty() {
         return None;
     }
-    Some(RemoteRepo { host, owner, name })
+    Some(RemoteRepo {
+        host,
+        owner: parts.join("/"),
+        name,
+    })
 }
 
-/// The REST API for a host: api.github.com, or `/api/v3` on GitHub Enterprise.
+/// GitHub's REST API for a host: api.github.com, or `/api/v3` on GitHub Enterprise.
 pub fn api_base(host: &str) -> String {
-    if host == "github.com" {
-        "https://api.github.com".into()
-    } else {
-        format!("https://{host}/api/v3")
-    }
+    crate::Service::Github.api_base(host)
 }
 
 pub fn web_base(host: &str) -> String {
@@ -117,7 +118,11 @@ mod tests {
         assert_eq!(parse_remote("/srv/git/app.git"), None);
         assert_eq!(parse_remote(r"C:\repos\app"), None);
         assert_eq!(parse_remote("file:///srv/git/o/r"), None);
-        assert_eq!(parse_remote("https://gitlab.com/group/sub/app.git"), None);
+        assert_eq!(
+            parse_remote("https://gitlab.com/group/sub/app.git"),
+            r("gitlab.com", "group/sub", "app")
+        );
+        assert_eq!(parse_remote("https://gitlab.com/app.git"), None);
     }
 
     #[test]

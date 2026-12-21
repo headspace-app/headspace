@@ -3,10 +3,11 @@
 import { writeText } from '../clipboard';
 import * as ipc from '../ipc';
 import type { BranchRef, MergeMode, PullMode, RemoteBranch, RemoteRefs } from '../ipc';
+import { commitUrl, siteName } from '../hosting';
 import { confirmAction, confirmDanger } from '../ui/confirm';
 import { form, type Field } from '../ui/form.svelte';
 import { popup, type MenuEntry } from '../ui/menu';
-import { createPullRequest, createPullRequestFrom, githubRemotes, openOnGitHub } from '../pulls/actions';
+import { createPullRequest, createPullRequestFrom, hostedRemotes, openWeb } from '../pulls/actions';
 import { cherryPick, interactiveRebase, reset, revert, type CommitRef } from './history';
 import { addWorktree, flowBranchEntries } from './linked';
 import { blockedByLocalChanges, refNameProblem, splitRemoteBranch } from './refs';
@@ -474,11 +475,27 @@ function viewEntries(repo: RepoTab, ref: string): MenuEntry[] {
   ];
 }
 
-/** The GitHub remote a pull request from `remote` would go to (`origin` usually). */
+/** The hosted remote a pull request from `remote` would go to (`origin` usually). */
 function pullRequestLabel(repo: RepoTab, remote?: string) {
-  const gh = githubRemotes(repo);
+  const gh = hostedRemotes(repo);
   const on = gh.find((r) => r.remote === remote) ?? gh[0];
   return on ? `Create Pull Request on “${on.remote}”…` : null;
+}
+
+/** "Show Pull Request #12" at the top of a branch menu, when the branch has an open one. */
+function openPullEntry(repo: RepoTab, open: { remote: string; pull: { number: number } } | null): MenuEntry[] {
+  if (!open) return [];
+  const { remote, pull } = open;
+  return [
+    {
+      label: `Show Pull Request #${pull.number}`,
+      action: () => {
+        repo.pullToShow = { remote, number: pull.number };
+        repo.view = 'pulls';
+      },
+    },
+    'separator',
+  ];
 }
 
 /** A local branch's menu: right-click, or the ⋯ button shown on hover (`at`). */
@@ -487,8 +504,10 @@ export function branchMenu(repo: RepoTab, b: BranchRef, at?: { x: number; y: num
   const upstream = b.upstream && !b.upstreamGone ? b.upstream : null;
   const inWorktree = repo.refs?.worktrees.some((w) => w.branch === b.name);
   const pr = pullRequestLabel(repo, upstream ? splitRemoteBranch(upstream, remotes(repo))?.remote : undefined);
+  const open = repo.pullFor(upstream);
   void popup(
     [
+      ...openPullEntry(repo, open),
       { label: `Check Out “${b.name}”`, enabled: idle && !b.isHead, action: () => void checkout(repo, b.name) },
       ...(!b.isHead && !inWorktree ? [{ label: `Check Out “${b.name}” in New Worktree…`, enabled: idle, action: () => void addWorktree(repo, b.name) }] : []),
       { label: 'Show in Commits', action: () => void repo.selectOid(b.oid) },
@@ -507,7 +526,7 @@ export function branchMenu(repo: RepoTab, b: BranchRef, at?: { x: number; y: num
           : []),
       { label: `Push “${b.name}”…`, enabled: idle, action: () => void pushDialog(repo, b.name) },
       { label: 'Set Upstream…', enabled: idle, action: () => void setUpstream(repo, b) },
-      ...(pr ? [{ label: pr, enabled: idle, action: () => void createPullRequest(repo, b.name) }] : []),
+      ...(pr && !open ? [{ label: pr, enabled: idle, action: () => void createPullRequest(repo, b.name) }] : []),
       ...integrate(repo, b.name, b.name, b.isHead),
       'separator',
       ...flowBranchEntries(repo, b),
@@ -532,8 +551,10 @@ export function remoteBranchMenu(repo: RepoTab, rb: RemoteBranch, at?: { x: numb
   const remote = splitRemoteBranch(rb.fullName, remotes(repo))?.remote;
   const pr = pullRequestLabel(repo, remote);
   const busyElsewhere = tracking && (tracking.isHead || repo.refs?.worktrees.some((w) => w.branch === tracking.name));
+  const open = repo.pullFor(rb.fullName);
   void popup(
     [
+      ...openPullEntry(repo, open),
       { label: `Check Out “${rb.fullName}”…`, enabled: idle, action: () => void checkoutRemote(repo, rb) },
       ...(!busyElsewhere ? [{ label: `Check Out “${rb.fullName}” in New Worktree…`, enabled: idle, action: () => void addWorktree(repo, tracking?.name, rb) }] : []),
       { label: 'Show in Commits', action: () => void repo.selectOid(rb.oid) },
@@ -548,7 +569,7 @@ export function remoteBranchMenu(repo: RepoTab, rb: RemoteBranch, at?: { x: numb
           ]
         : []),
       ...(cur ? [{ label: `Pull “${rb.fullName}” into “${cur}”…`, enabled: idle && !repo.operation, action: () => void pullDialog(repo, rb.fullName) }] : []),
-      ...(pr ? [{ label: pr, enabled: idle, action: () => void createPullRequestFrom(repo, rb) }] : []),
+      ...(pr && !open ? [{ label: pr, enabled: idle, action: () => void createPullRequestFrom(repo, rb) }] : []),
       ...integrate(repo, rb.fullName, rb.fullName, false),
       'separator',
       { label: `New Branch from “${rb.fullName}”…`, enabled: idle, action: () => void newBranch(repo, { rev: rb.fullName, label: rb.fullName }) },
@@ -622,7 +643,7 @@ export function remoteMenu(repo: RepoTab, r: RemoteRefs) {
     { label: 'Remove Remote…', enabled: idle, action: () => void removeRemote(repo, r) },
     { label: 'Add Remote…', enabled: idle, action: () => void addRemote(repo) },
     'separator',
-    ...(hosted ? [{ label: `Open on ${hosted.repo.host}`, action: () => openOnGitHub(hosted.webUrl, repo) }] : []),
+    ...(hosted ? [{ label: `Open on ${siteName(hosted)}`, action: () => openWeb(hosted.webUrl, repo) }] : []),
     { label: 'Copy URL', enabled: !!r.url, action: () => void writeText(r.url ?? '') },
   ]);
 }
@@ -645,6 +666,7 @@ export function commitMenu(repo: RepoTab, c: CommitRef) {
   const idle = !repo.busy;
   const free = idle && !repo.operation;
   const short = oid.slice(0, 7);
+  const web = repo.hosted[0];
   const isHead = oid === repo.info.head.oid;
   const onBranch = !repo.info.head.detached && !repo.info.head.unborn;
   const target = repo.info.head.detached ? 'HEAD' : `“${repo.info.head.branch}”`;
@@ -664,7 +686,7 @@ export function commitMenu(repo: RepoTab, c: CommitRef) {
     { label: 'New Branch Here…', enabled: idle, action: () => void newBranch(repo, { rev: oid, label: `${short} ${summary}` }) },
     { label: 'New Tag Here…', enabled: idle, action: () => void newTag(repo, oid, `${short} ${summary}`) },
     'separator',
-    ...(repo.webUrl ? [{ label: 'Open on GitHub', action: () => openOnGitHub(`${repo.webUrl}/commit/${oid}`, repo) }] : []),
+    ...(web ? [{ label: `Open on ${siteName(web)}`, action: () => openWeb(commitUrl(web.webUrl, oid, web.service), repo) }] : []),
     { label: 'Copy SHA', action: () => void writeText(oid) },
     { label: 'Copy Subject', action: () => void writeText(summary) },
   ]);

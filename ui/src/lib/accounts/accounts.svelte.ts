@@ -2,15 +2,16 @@
 // sign-in dialog's state. The dialog (SignInDialog.svelte) is mounted in App and in the
 // Preferences window.
 import * as ipc from '../ipc';
-import type { Account } from '../ipc';
+import type { Account, Service } from '../ipc';
 import { broadcast } from '../sync';
 
 class AccountsState {
   list = $state<Account[]>([]);
   browserSignIn = $state(false);
   loaded = $state(false);
-  /** Open the sign-in dialog, optionally for a GitHub Enterprise host. */
-  signIn = $state<{ host: string } | null>(null);
+  /** Open the sign-in dialog: for a service, and optionally a host of its own (GitHub
+   * Enterprise, self-managed GitLab); without a service, it is picked in the dialog. */
+  signIn = $state<{ service?: Service; host?: string } | null>(null);
   /** Bumped when accounts change, so views that use them reload. */
   version = $state(0);
 
@@ -40,8 +41,3 @@ class AccountsState {
 }
 
 export const accounts = new AccountsState();
-
-/** GitHub's page for a new token with the scopes Headspace uses. */
-export function tokenPage(host: string): string {
-  return `https://${host}/settings/tokens/new?scopes=repo,read:org&description=Headspace`;
-}

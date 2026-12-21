@@ -29,6 +29,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - The eye button over Unstaged Files hides or shows untracked files (Stage All and Discard All follow what is shown).
 - Image diffs can also be compared with a swipe divider or as an onion skin, besides side by side.
 
+### Pull requests
+
+- GitLab (gitlab.com and your own server) and Bitbucket Cloud: sign in with a token in Settings → Accounts (Bitbucket also wants your Atlassian account's email). Their merge requests and pull requests show in the Pull Requests view with everything below, and pushing and fetching over HTTPS use the account. GitLab can't request changes through its API, and Bitbucket can't reopen a declined pull request.
+- Merge a pull request from the app (merge commit, squash or rebase, as the repository allows), optionally deleting its branch there. Close and reopen pull requests.
+- Submit a review (approve, request changes or comment), and read and write the pull request's conversation.
+- Review comments appear under their lines in the Files diff, with replies; the + on a line starts a new comment. Comments on code that changed since are listed as outdated.
+- Branches with an open pull request show its number in the sidebar and the Branches view; their menu opens it.
+
 ## [0.1.0] - 2026-12-21
 
 The first release of Headspace, a desktop Git client for macOS, Windows and Linux.

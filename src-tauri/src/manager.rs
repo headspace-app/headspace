@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use headspace_git::{Repository, Statistics, cli::Git};
-use headspace_hosting::parse_remote;
+use headspace_hosting::{Service, parse_remote};
 use serde::Serialize;
 use tauri::State;
 
@@ -20,8 +20,12 @@ pub struct RemoteLink {
     pub url: String,
     /// The repository's web page, when the remote is on a known kind of host.
     pub web_url: Option<String>,
-    /// GitHub: Issues and Pull Requests pages exist at `/issues` and `/pulls`.
-    pub github: bool,
+    /// The Issues and Pull Requests pages, on GitHub, GitLab and Bitbucket.
+    pub issues_url: Option<String>,
+    pub pulls_url: Option<String>,
+    /// Where files at HEAD are shown, for links in the README.
+    #[serde(skip)]
+    files_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -51,20 +55,31 @@ pub async fn repo_summary(path: String) -> CmdResult<RepoSummary> {
             .into_iter()
             .map(|(name, url)| {
                 let hosted = parse_remote(&url);
+                let web_url = hosted.as_ref().map(|r| r.web_url());
+                let paths = hosted
+                    .as_ref()
+                    .and_then(|r| Service::for_host(&r.host))
+                    .zip(web_url.as_ref())
+                    .map(|(s, w)| {
+                        let (i, p, f) = s.web_paths();
+                        (format!("{w}{i}"), format!("{w}{p}"), format!("{w}{f}"))
+                    });
+                let (issues_url, pulls_url, files_url) = match paths {
+                    Some((i, p, f)) => (Some(i), Some(p), Some(f)),
+                    None => (None, None, None),
+                };
                 RemoteLink {
-                    github: hosted.as_ref().is_some_and(|r| r.host == "github.com"),
-                    web_url: hosted.map(|r| r.web_url()),
+                    web_url,
+                    issues_url,
+                    pulls_url,
+                    files_url,
                     name,
                     url,
                 }
             })
             .collect();
         // Relative links in the README point at files on the web page of `origin`.
-        let base = remotes
-            .iter()
-            .find(|r| r.github)
-            .and_then(|r| r.web_url.as_ref())
-            .map(|w| format!("{w}/blob/HEAD"));
+        let base = remotes.iter().find_map(|r| r.files_url.clone());
         let readme_html = s.readme.as_ref().map(|(name, text)| {
             let lower = name.to_lowercase();
             if lower.ends_with(".md") || lower.ends_with(".markdown") {

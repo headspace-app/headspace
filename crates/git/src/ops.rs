@@ -17,6 +17,16 @@ pub(crate) fn arg<'a>(value: &'a str, what: &str) -> Result<&'a str> {
     }
 }
 
+/// Where a pull request's commits are fetched from when checking it out.
+#[derive(Debug, Clone, Copy)]
+pub enum PullSource<'a> {
+    /// A branch of `remote` (the pull request is from the same repository).
+    Branch { remote: &'a str, head: &'a str },
+    /// A ref from a remote name or URL: `refs/pull/7/head` (GitHub),
+    /// `refs/merge-requests/7/head` (GitLab), or a fork's branch (Bitbucket).
+    Ref { from: &'a str, refname: &'a str },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PullMode {
@@ -169,32 +179,30 @@ impl Git {
             .map(drop)
     }
 
-    /// Check out pull request `number` from `remote` as the local branch `branch`. `head` is
-    /// the pull request's branch when it is in the same repository: the local branch then
-    /// tracks it. Otherwise (a fork) git fetches `refs/pull/<number>/head`. An existing local
-    /// branch is switched to and fast-forwarded; returns false when it has commits of its own
-    /// and was left as it was.
+    /// Check out a pull request as the local branch `branch`: a branch of the same repository
+    /// (the local branch then tracks it), or a ref fetched from elsewhere (a fork's pull
+    /// request). An existing local branch is switched to and fast-forwarded; returns false
+    /// when it has commits of its own and was left as it was.
     pub fn checkout_pull(
         &self,
         dir: &Path,
-        remote: &str,
-        number: u64,
-        head: Option<&str>,
+        source: PullSource,
         branch: &str,
         p: Progress,
     ) -> Result<bool> {
-        let remote = arg(remote, "remote")?;
         let branch = arg(branch, "branch name")?;
-        let refspec = match head {
-            Some(h) => {
-                let h = arg(h, "branch")?;
-                format!("+refs/heads/{h}:refs/remotes/{remote}/{h}")
+        let (from, refspec) = match source {
+            PullSource::Branch { remote, head } => {
+                let (remote, h) = (arg(remote, "remote")?, arg(head, "branch")?);
+                (remote, format!("+refs/heads/{h}:refs/remotes/{remote}/{h}"))
             }
-            None => format!("refs/pull/{number}/head"),
+            PullSource::Ref { from, refname } => {
+                (arg(from, "remote")?, arg(refname, "ref")?.to_owned())
+            }
         };
         self.run_progress(
             Some(dir),
-            &["fetch", "--progress", remote, &refspec],
+            &["fetch", "--progress", from, &refspec],
             p.line,
             p.started,
         )?;
@@ -208,12 +216,12 @@ impl Git {
                 .run(dir, &["merge", "--ff-only", "-q", "FETCH_HEAD"], None)
                 .is_ok());
         }
-        let start = match head {
-            Some(h) => format!("{remote}/{h}"),
-            None => "FETCH_HEAD".into(),
+        let start = match source {
+            PullSource::Branch { remote, head } => format!("{remote}/{head}"),
+            PullSource::Ref { .. } => "FETCH_HEAD".into(),
         };
         let mut args = vec!["switch", "-c", branch];
-        if head.is_some() {
+        if matches!(source, PullSource::Branch { .. }) {
             args.push("--track");
         }
         args.push(&start);

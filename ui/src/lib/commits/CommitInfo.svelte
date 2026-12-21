@@ -49,7 +49,7 @@
 
 <div class="info">
   <div class="top">
-    <div class="subject selectable"><Linked text={details.summary} webUrl={repo.webUrl} /></div>
+    <div class="subject selectable"><Linked text={details.summary} issues={repo.issuesUrl} /></div>
 
     <dl>
       {@render person('Author', details.author)}
@@ -75,7 +75,7 @@
       {/if}
     </dl>
 
-    {#if details.body}<div class="body selectable"><Linked text={details.body} webUrl={repo.webUrl} /></div>{/if}
+    {#if details.body}<div class="body selectable"><Linked text={details.body} issues={repo.issuesUrl} /></div>{/if}
   </div>
 
   <div class="files-head">

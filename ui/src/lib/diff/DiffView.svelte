@@ -8,6 +8,7 @@
   import { ChevronsDownUp, ChevronsUpDown, Columns2, File, HardDrive, Maximize2, ScrollText, Space, TextWrap } from '@lucide/svelte';
   import { fileSize } from '../format';
   import { SvelteSet } from 'svelte/reactivity';
+  import type { Snippet } from 'svelte';
   import type { DiffLine, FileDiff, Hunk, LineAction, LineRef } from '../ipc';
   import Code from './Code.svelte';
   import ImageDiff from './ImageDiff.svelte';
@@ -28,8 +29,14 @@
     onaction?: (action: LineAction, lines: LineRef[]) => Promise<void>;
     /** Change to reload (after the file changed on disk or in the index). */
     version?: number;
+    /** Shown under a line (review comments), given its old and new line numbers. */
+    annotate?: Snippet<[number | null, number | null]>;
+    /** A "+" on hovered lines to comment on them: `RIGHT` with the new line number, or
+     *  `LEFT` with the old one for removed lines. */
+    /** `other`: an unchanged line's number on the other side. */
+    oncomment?: (side: 'RIGHT' | 'LEFT', line: number, other: number | null) => void;
   }
-  let { target, file, auto = false, header = true, detached = false, onaction, version = 0 }: Props = $props();
+  let { target, file, auto = false, header = true, detached = false, onaction, version = 0, annotate, oncomment }: Props = $props();
 
   let diff = $state<FileDiff | null>(null);
   let error = $state<string | null>(null);
@@ -91,7 +98,7 @@
   // ---- Hunk and line actions
 
   const staged = $derived(target.kind === 'working' && target.staged);
-  /** A pull request's patch from GitHub: its context and whitespace are as GitHub sent them. */
+  /** A pull request's patch from the hosting service: its context and whitespace are as sent. */
   const fixed = $derived(target.kind === 'patch');
   /** Which actions apply to this file's hunks and lines. */
   const lineActions = $derived.by((): LineAction[] => {
@@ -184,10 +191,18 @@
 
 {#snippet line(l: DiffLine | null, side: 'old' | 'new' | 'both')}
   {#if l === null}
-    <div class="ln filler"><span class="no"></span><span class="code"></span></div>
+    <div class="ln filler" class:left={side === 'old'}><span class="no"></span><span class="code"></span></div>
   {:else}
     {@const r = ref(l)}
-    <div class="ln {l.kind}" class:picked={r !== null && selection.has(key(r))}>
+    <div class="ln {l.kind}" class:left={side === 'old'} class:picked={r !== null && selection.has(key(r))}>
+      {#if oncomment && ((side !== 'old' && l.new !== null && l.kind !== 'deleted') || (side !== 'new' && l.kind === 'deleted' && l.old !== null))}
+        <button
+          class="add-comment"
+          title="Comment on this line"
+          aria-label="Comment on this line"
+          onclick={() => (l.kind === 'deleted' ? oncomment('LEFT', l.old!, null) : oncomment('RIGHT', l.new!, l.kind === 'added' ? null : l.old))}>+</button
+        >
+      {/if}
       <span
         class="gutter"
         class:selectable={lineActions.length > 0 && l.kind !== 'context'}
@@ -204,7 +219,7 @@
 {/snippet}
 
 {#snippet hunkHead(h: Hunk, showActions: boolean)}
-  <div class="hunk">
+  <div class="hunk" class:left={!showActions}>
     <span class="hunk-text">{h.header}</span>
     {#if showActions && lineActions.length}
       {@const some = selectedIn(h).length > 0}
@@ -272,7 +287,7 @@
       {:else if diff.image}
         <ImageDiff {target} {file} />
       {:else if diff.binary}
-        <p class="note">{fixed ? 'GitHub does not show the changes of this file (it is binary or too large).' : 'Binary file not shown.'}</p>
+        <p class="note">{fixed ? 'The server does not show the changes of this file (it is binary or too large).' : 'Binary file not shown.'}</p>
       {:else if diff.tooLarge}
         <p class="note">This diff is large. <button class="btn" onclick={() => (force = true)}>Show Diff</button></p>
       {:else if diff.hunks.length === 0}
@@ -286,6 +301,7 @@
               {@render hunkHead(diff.hunks[r.index], false)}{@render hunkHead(diff.hunks[r.index], true)}
             {:else}
               {@render line(r.left, 'old')}{@render line(r.right, 'new')}
+              {#if annotate}<div class="note-row">{@render annotate(r.left?.old ?? null, r.right?.new ?? null)}</div>{/if}
             {/if}
           {/each}
         </div>
@@ -293,7 +309,7 @@
         <div class="rows">
           {#each diff.hunks as h, hi (hi)}
             {@render hunkHead(h, true)}
-            {#each h.lines as l, li (li)}{@render line(l, 'both')}{/each}
+            {#each h.lines as l, li (li)}{@render line(l, 'both')}{#if annotate}{@render annotate(l.old, l.new)}{/if}{/each}
           {/each}
         </div>
       {/if}
@@ -401,12 +417,37 @@
     min-width: 0;
     overflow: hidden;
   }
-  .split > :nth-child(odd) {
+  .split > .left {
     border-right: 1px solid var(--border);
   }
+  .note-row {
+    grid-column: 1 / -1;
+  }
+  .note-row:empty {
+    display: none;
+  }
   .ln {
+    position: relative;
     display: flex;
     min-height: 20px;
+  }
+  .add-comment {
+    position: absolute;
+    left: 2px;
+    top: 1px;
+    z-index: 1;
+    display: none;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    font: 600 13px/18px var(--font-ui);
+    color: #fff;
+    background: var(--accent);
+    border: none;
+    border-radius: 4px;
+  }
+  .ln:hover .add-comment {
+    display: block;
   }
   .gutter {
     flex: none;

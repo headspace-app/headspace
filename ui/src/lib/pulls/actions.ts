@@ -1,31 +1,38 @@
 // Pull request actions: create one from a branch (pushing it first if needed), check one
-// out, and open pages on GitHub.
+// out, merge, close and review one, and open pages on the hosting service.
 import { accounts } from '../accounts/accounts.svelte';
 import * as ipc from '../ipc';
-import type { HostedRemote, PullSummary, RemoteBranch } from '../ipc';
+import type { HostedRemote, MergeMethod, PullSummary, PullView, RemoteBranch, ReviewEvent } from '../ipc';
+import type { PullsState } from './state.svelte';
 import type { RepoTab } from '../repo/repo.svelte';
+import { serviceName } from '../hosting';
 import { confirmAction } from '../ui/confirm';
 import { form } from '../ui/form.svelte';
 import { checkoutTarget, humanize, pullHead } from './pulls';
 
-export const githubRemotes = (repo: RepoTab) => repo.hosted.filter((r) => r.github);
+/** Remotes on GitHub, GitLab or Bitbucket. */
+export const hostedRemotes = (repo: RepoTab) => repo.hosted.filter((r) => r.service);
+
+/** The service of the repository's first hosted remote, for wording ("on GitLab"). */
+export const hostName = (repo: RepoTab) => serviceName(hostedRemotes(repo)[0]?.service);
 
 /** The account for a remote, or open the sign-in dialog for its host. */
 export function needAccount(remote: HostedRemote): boolean {
   if (accounts.forHost(remote.repo.host)) return true;
-  accounts.signIn = { host: remote.repo.host };
+  accounts.signIn = { service: remote.service ?? undefined, host: remote.repo.host };
   return false;
 }
 
-export function openOnGitHub(url: string, repo?: RepoTab) {
+/** Open a page of the hosting service in the browser. */
+export function openWeb(url: string, repo?: RepoTab) {
   ipc.openUrl(url).catch((e) => repo && (repo.notice = String(e)));
 }
 
 /** Create a pull request from `branch` (the current branch by default). */
 export async function createPullRequest(repo: RepoTab, branch = repo.info.head.detached ? null : repo.info.head.branch) {
-  const remotes = githubRemotes(repo);
+  const remotes = hostedRemotes(repo);
   if (!remotes.length) {
-    repo.notice = 'This repository has no GitHub remote to create a pull request on.';
+    repo.notice = 'This repository has no remote on GitHub, GitLab or Bitbucket to create a pull request on.';
     return;
   }
   if (!branch || repo.info.head.unborn) {
@@ -35,10 +42,10 @@ export async function createPullRequest(repo: RepoTab, branch = repo.info.head.d
   let local = repo.refs?.branches.find((b) => b.name === branch);
   if (!local) return;
 
-  // Not on GitHub yet: push it to the first GitHub remote (origin, usually).
+  // Not on the server yet: push it to the first hosted remote (origin, usually).
   if (!local.upstream || local.upstreamGone) {
     const to = remotes[0].remote;
-    if (!(await confirmAction(`“${branch}” is not on GitHub yet. Push it to ${to} and continue?`, 'Push'))) return;
+    if (!(await confirmAction(`“${branch}” is not on ${serviceName(remotes[0].service)} yet. Push it to ${to} and continue?`, 'Push'))) return;
     const pushed = await repo.network(`Pushing ${branch} to ${to}…`, (p) =>
       ipc.repoPush(repo.id, { remote: to, branch, remoteBranch: branch, setUpstream: true, force: false, tags: false }, p),
     );
@@ -53,8 +60,8 @@ export async function createPullRequest(repo: RepoTab, branch = repo.info.head.d
 
 /** Create a pull request from a remote branch (`origin/feature`), as it is on the remote. */
 export async function createPullRequestFrom(repo: RepoTab, rb: RemoteBranch) {
-  if (!githubRemotes(repo).length) {
-    repo.notice = 'This repository has no GitHub remote to create a pull request on.';
+  if (!hostedRemotes(repo).length) {
+    repo.notice = 'This repository has no remote on GitHub, GitLab or Bitbucket to create a pull request on.';
     return;
   }
   await pullRequestForm(repo, { name: rb.name, upstream: rb.fullName, oid: rb.oid, upToDate: true });
@@ -62,10 +69,10 @@ export async function createPullRequestFrom(repo: RepoTab, rb: RemoteBranch) {
 
 /** The Create Pull Request dialog for a branch on the remote (`upstream`, e.g. origin/feature). */
 async function pullRequestForm(repo: RepoTab, from: { name: string; upstream: string; oid: string; upToDate: boolean }) {
-  const remotes = githubRemotes(repo);
+  const remotes = hostedRemotes(repo);
   const branch = from.name;
 
-  // Into: every branch of every GitHub remote, the main repository's default branch first.
+  // Into: every branch of every hosted remote, the main repository's default branch first.
   const target0 = remotes.find((r) => r.remote === 'upstream') ?? remotes[0];
   const defaults = await ipc.repoPullRequestDefaults(repo.id, target0.remote).catch(() => null);
   const options = remotes.flatMap((r) =>
@@ -96,7 +103,7 @@ async function pullRequestForm(repo: RepoTab, from: { name: string; upstream: st
   const target = remotes.find((r) => r.remote === remoteName)!;
   const head = pullHead(from.upstream, remotes, target);
   if (!head) {
-    repo.notice = `${from.upstream} is not a branch on GitHub.`;
+    repo.notice = `${from.upstream} is not a branch on ${serviceName(target.service)}, or not in a repository it can create a pull request from.`;
     return;
   }
   if (!needAccount(target)) return;
@@ -120,10 +127,94 @@ export async function checkoutPullRequest(repo: RepoTab, remote: HostedRemote, p
   const { head, branch } = checkoutTarget(pull, remote);
   let current = true;
   const ok = await repo.network(`Fetching pull request #${pull.number}…`, async (p) => {
-    current = await ipc.repoCheckoutPullRequest(repo.id, remote.remote, pull.number, head, branch, p);
+    current = await ipc.repoCheckoutPullRequest(repo.id, remote.remote, pull.number, head, pull.headRepo, pull.headRef, branch, p);
   });
   if (ok && !current) {
     repo.notice = `Switched to “${branch}”. It has commits of its own, so it was not updated to the pull request's latest commits; pull or merge them when you're ready.`;
   }
   if (ok) await repo.selectHead();
+}
+
+// ---- Merging, closing and reviewing
+
+const METHOD_LABELS: Record<MergeMethod, string> = {
+  merge: 'Create a merge commit',
+  squash: 'Squash and merge',
+  rebase: 'Rebase and merge',
+};
+
+/** Merge a pull request on its hosting service, optionally deleting its branch there. */
+export async function mergePullRequest(repo: RepoTab, remote: HostedRemote, pulls: PullsState, view: PullView) {
+  const d = view.detail;
+  if (!needAccount(remote)) return;
+  const on = serviceName(remote.service);
+  const methods = view.mergeMethods.length ? view.mergeMethods : (['merge', 'squash', 'rebase'] as MergeMethod[]);
+  const sameRepo = d.headRepo?.toLowerCase() === `${remote.repo.owner}/${remote.repo.name}`.toLowerCase();
+  const v = await form({
+    title: `Merge Pull Request #${d.number}`,
+    message: `Merge “${d.headRef}” into “${d.baseRef}” on ${on}.${d.mergeable === false ? ` ${on} reports conflicts: it will refuse until they are resolved.` : ''}`,
+    ok: 'Merge',
+    fields: [
+      { kind: 'select', key: 'method', label: 'How', value: methods[0], options: methods.map((m) => ({ value: m, label: METHOD_LABELS[m] })) },
+      { kind: 'text', key: 'title', label: 'Commit title', value: `${d.title} (#${d.number})`, placeholder: 'Not used when rebasing' },
+      { kind: 'textarea', key: 'message', label: 'Commit message', value: '', placeholder: 'Optional; not used when rebasing' },
+      ...(sameRepo ? [{ kind: 'checkbox' as const, key: 'delete', label: `Delete the branch “${d.headRef}” on ${on}`, value: true }] : []),
+    ],
+  });
+  if (!v) return;
+  try {
+    await ipc.repoMergePullRequest(
+      repo.id,
+      remote.remote,
+      d.number,
+      { method: v.method as MergeMethod, title: String(v.title), message: String(v.message), sha: d.headSha },
+      sameRepo && v.delete ? d.headRef : null,
+    );
+    repo.notice = `Merged pull request #${d.number}. Fetch to get the merge.`;
+  } catch (e) {
+    repo.notice = `Could not merge #${d.number}: ${e}`;
+  }
+  await pulls.refresh();
+}
+
+export async function setPullRequestOpen(repo: RepoTab, remote: HostedRemote, pulls: PullsState, number: number, open: boolean) {
+  if (!needAccount(remote)) return;
+  if (!open && !(await confirmAction(`Close pull request #${number} without merging it?`, 'Close'))) return;
+  try {
+    await ipc.repoSetPullRequestOpen(repo.id, remote.remote, number, open);
+  } catch (e) {
+    repo.notice = `Could not ${open ? 'reopen' : 'close'} #${number}: ${e}`;
+  }
+  await pulls.refresh();
+}
+
+export async function reviewPullRequest(repo: RepoTab, remote: HostedRemote, pulls: PullsState, number: number) {
+  if (!needAccount(remote)) return;
+  const v = await form({
+    title: `Review Pull Request #${number}`,
+    ok: 'Submit Review',
+    fields: [
+      {
+        kind: 'select',
+        key: 'event',
+        label: 'Review',
+        value: 'comment',
+        options: [
+          { value: 'comment', label: 'Comment' },
+          { value: 'approve', label: 'Approve' },
+          // GitLab's API can't request changes.
+          ...(remote.service === 'gitlab' ? [] : [{ value: 'requestChanges', label: 'Request changes' }]),
+        ],
+      },
+      { kind: 'textarea', key: 'body', label: 'Summary', placeholder: 'Required to comment or request changes' },
+    ],
+    validate: (x) => (x.event !== 'approve' && !String(x.body ?? '').trim() ? 'Write a summary for this review.' : null),
+  });
+  if (!v) return;
+  try {
+    await ipc.repoPullRequestReview(repo.id, remote.remote, number, v.event as ReviewEvent, String(v.body ?? ''));
+  } catch (e) {
+    repo.notice = `Could not submit the review: ${e}`;
+  }
+  await pulls.refresh();
 }

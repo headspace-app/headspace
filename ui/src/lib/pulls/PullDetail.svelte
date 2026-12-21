@@ -1,8 +1,8 @@
 <script lang="ts">
   // One pull request: title, state, branches and actions over three tabs: Overview (the
-  // description, checks and reviews), Commits, and Files (each file's changes as GitHub
-  // sends them).
-  import { CircleCheck, CircleDashed, CircleMinus, CircleX, ExternalLink, GitBranch } from '@lucide/svelte';
+  // description, checks and reviews, and the conversation), Commits, and Files (each file's
+  // changes as the hosting service sends them, with review comments under their lines).
+  import { CircleCheck, CircleDashed, CircleMinus, CircleX, ExternalLink, GitBranch, MessageSquare } from '@lucide/svelte';
   import { writeText } from '../clipboard';
   import DiffView from '../diff/DiffView.svelte';
   import { markdownRender, repoFindCommit, type CheckState, type FileStatus, type HostedRemote, type PullFile, type PullView } from '../ipc';
@@ -12,11 +12,16 @@
   import { popup } from '../ui/menu';
   import Splitter from '../ui/Splitter.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
-  import { checkoutPullRequest, openOnGitHub } from './actions';
+  import { checkoutPullRequest, mergePullRequest, openWeb, reviewPullRequest, setPullRequestOpen } from './actions';
+  import * as ipc from '../ipc';
+  import type { ReviewComment } from '../ipc';
+  import CommentBody from './CommentBody.svelte';
+  import Thread from './Thread.svelte';
   import Linked from './Linked.svelte';
   import Markdown from '../ui/Markdown.svelte';
   import PullIcon from './PullIcon.svelte';
-  import { checksSummary, reviewSummary } from './pulls';
+  import { checksSummary, groupThreads, reviewSummary } from './pulls';
+  import { commitUrl, filesBase, issuesBase, serviceName, siteName } from '../hosting';
   import type { PullsState } from './state.svelte';
 
   let { repo, remote, pulls, view }: { repo: RepoTab; remote: HostedRemote; pulls: PullsState; view: PullView } = $props();
@@ -26,6 +31,9 @@
   const reviews = $derived(reviewSummary(view.reviews));
   const sameRepo = $derived(d.headRepo?.toLowerCase() === `${remote.repo.owner}/${remote.repo.name}`.toLowerCase());
   const file = $derived(view.files.find((f) => f.path === pulls.file) ?? null);
+  const site = $derived(siteName(remote));
+  const files = $derived(filesBase(remote.webUrl, d.headSha, remote.service));
+  const issues = $derived(issuesBase(remote.webUrl, remote.service));
   /** The description as Markdown (plain text until it is rendered, or if that fails). */
   let bodyHtml = $state<string | null>(null);
   $effect(() => {
@@ -33,11 +41,56 @@
     let stale = false;
     bodyHtml = null;
     if (text)
-      markdownRender(text, `${remote.webUrl}/blob/${d.headSha}`)
+      markdownRender(text, files)
         .then((h) => !stale && (bodyHtml = h))
         .catch(() => {});
     return () => (stale = true);
   });
+
+  // ---- Conversation and review comments
+
+  let comment = $state('');
+  let sending = $state(false);
+
+  async function sendComment() {
+    const body = comment.trim();
+    if (!body || sending) return;
+    sending = true;
+    try {
+      const c = await ipc.repoPullRequestComment(repo.id, remote.remote, d.number, body);
+      view.comments.push(c);
+      comment = '';
+    } catch (e) {
+      repo.notice = `Could not comment: ${e}`;
+    } finally {
+      sending = false;
+    }
+  }
+
+  /** Review comment threads, each oldest first (in the order their first comment came). */
+  const threads = $derived(groupThreads(view.reviewComments));
+  const fileThreads = $derived(threads.filter((t) => t[0].path === pulls.file));
+  const threadCount = (path: string) => threads.filter((t) => t[0].path === path).length;
+
+  type Spot = { path: string; oldPath: string | null; side: 'RIGHT' | 'LEFT'; line: number; otherLine: number | null };
+  /** A new comment being written on a line of the file shown. */
+  let drafting = $state<Spot | null>(null);
+
+  async function sendLine(body: string, at: Spot | null, thread: string | null): Promise<boolean> {
+    try {
+      const spot = at ?? { path: '', oldPath: null, side: 'RIGHT' as const, line: 0, otherLine: null };
+      const c = await ipc.repoPullRequestLineComment(repo.id, remote.remote, d.number, d.headSha, { body, ...spot }, thread);
+      view.reviewComments.push(c);
+      if (!thread) drafting = null;
+      return true;
+    } catch (e) {
+      repo.notice = `Could not comment: ${e}`;
+      return false;
+    }
+  }
+
+  const here = (t: ReviewComment[], old: number | null, now: number | null) =>
+    t[0].line !== null && (t[0].side === 'LEFT' ? t[0].line === old : t[0].line === now);
 
   /** The commit is in this repository (fetched): it can be shown in the commit list. */
   let local = $state<Set<string>>(new Set());
@@ -75,7 +128,7 @@
     void popup(
       [
         { label: 'Show in Commits', enabled: local.has(sha), action: () => void showCommit(sha) },
-        { label: 'Open on GitHub', action: () => openOnGitHub(`${remote.webUrl}/commit/${sha}`, repo) },
+        { label: `Open on ${site}`, action: () => openWeb(commitUrl(remote.webUrl, sha, remote.service), repo) },
         'separator',
         { label: 'Copy SHA', action: () => void writeText(sha) },
       ],
@@ -99,7 +152,14 @@
     </div>
     <div class="actions">
       <button class="btn small" disabled={repo.busy || d.state === 'merged' || (!sameRepo && !d.headRepo && d.state !== 'open')} onclick={() => void checkoutPullRequest(repo, remote, d)}><GitBranch size={13} /> Check Out</button>
-      <button class="btn small" onclick={() => openOnGitHub(d.url, repo)}><ExternalLink size={13} /> Open on GitHub</button>
+      <button class="btn small" onclick={() => openWeb(d.url, repo)}><ExternalLink size={13} /> Open on {site}</button>
+      {#if d.state === 'open'}
+        <button class="btn small" disabled={d.draft} title={d.draft ? `A draft can be merged once it is marked ready (on ${site})` : ''} onclick={() => void mergePullRequest(repo, remote, pulls, view)}>Merge…</button>
+        <button class="btn small" onclick={() => void reviewPullRequest(repo, remote, pulls, d.number)}>Review…</button>
+        <button class="btn small" onclick={() => void setPullRequestOpen(repo, remote, pulls, d.number, false)}>Close</button>
+      {:else if d.state === 'closed' && remote.service !== 'bitbucket'}
+        <button class="btn small" onclick={() => void setPullRequestOpen(repo, remote, pulls, d.number, true)}>Reopen</button>
+      {/if}
       <span class="stats"><span class="add">+{d.additions}</span> <span class="del">−{d.deletions}</span> in {d.changedFiles} {d.changedFiles === 1 ? 'file' : 'files'}</span>
     </div>
     <div class="tabs" role="tablist">
@@ -114,7 +174,7 @@
       <section>
         <h3>Description</h3>
         {#if d.body.trim()}
-          {#if bodyHtml !== null}<Markdown html={bodyHtml} />{:else}<div class="body selectable"><Linked text={d.body.trim()} webUrl={remote.webUrl} /></div>{/if}
+          {#if bodyHtml !== null}<Markdown html={bodyHtml} />{:else}<div class="body selectable"><Linked text={d.body.trim()} {issues} /></div>{/if}
         {:else}
           <p class="muted">No description.</p>
         {/if}
@@ -135,7 +195,7 @@
             <span style:color={look.color} title={look.label}><Icon size={15} /></span>
             <span class="check-name">{c.name}</span>
             {#if c.detail}<span class="muted ellipsis">{c.detail}</span>{/if}
-            {#if c.url}<button class="link" onclick={() => openOnGitHub(c.url!, repo)}>Details</button>{/if}
+            {#if c.url}<button class="link" onclick={() => openWeb(c.url!, repo)}>Details</button>{/if}
           </div>
         {/each}
       </section>
@@ -159,6 +219,30 @@
           <p class="muted small">Approved by {reviews.approved.join(', ')}.</p>
         {/if}
       </section>
+      <section>
+        <h3>Conversation <span class="count">{view.comments.length || ''}</span></h3>
+        {#each view.comments as c (c.id)}
+          <div class="conv">
+            <div class="conv-who"><b>{c.author}</b> <button class="link" onclick={() => openWeb(c.url, repo)}>{relativeTime(c.time)}</button></div>
+            <CommentBody text={c.body} {files} {issues} />
+          </div>
+        {:else}
+          <p class="muted">No comments yet.</p>
+        {/each}
+        <textarea
+          class="new-comment"
+          rows="3"
+          placeholder="Leave a comment (Markdown)"
+          bind:value={comment}
+          onkeydown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              void sendComment();
+            }
+          }}
+        ></textarea>
+        <div class="comment-actions"><button class="btn small primary" disabled={!comment.trim() || sending} onclick={sendComment}>{sending ? 'Sending…' : 'Comment'}</button></div>
+      </section>
       {#if d.state === 'open' && d.mergeable === false}
         <p class="conflict">This pull request has conflicts with {d.baseRef} that must be resolved.</p>
       {/if}
@@ -167,7 +251,7 @@
     <div class="commits">
       {#each view.commits as c (c.sha)}
         <button class="commit" ondblclick={() => local.has(c.sha) && void showCommit(c.sha)} oncontextmenu={(e) => commitMenu(e, c.sha)} title={local.has(c.sha) ? 'Double-click to show in Commits' : 'Not fetched yet: check out the pull request to get its commits'}>
-          <span class="subject"><Linked text={c.summary} webUrl={remote.webUrl} /></span>
+          <span class="subject"><Linked text={c.summary} {issues} /></span>
           <span class="muted">{c.author}</span>
           <span class="muted">{c.time ? relativeTime(c.time) : ''}</span>
           <span class="sha mono" class:missing={!local.has(c.sha)}>{shortSha(c.sha)}</span>
@@ -183,18 +267,39 @@
           <button class="file" class:on={pulls.file === f.path} onclick={() => (pulls.file = f.path)} title={f.previousPath ? `${f.previousPath} → ${f.path}` : f.path}>
             <StatusBadge status={statusOf(f)} />
             <span class="path ellipsis">{f.path}</span>
+            {#if threadCount(f.path)}<span class="threads" title="Review comment threads"><MessageSquare size={11} /> {threadCount(f.path)}</span>{/if}
             <span class="add">+{f.additions}</span><span class="del">−{f.deletions}</span>
           </button>
         {/each}
-        {#if d.changedFiles > view.files.length}<p class="muted pad">GitHub lists the first {view.files.length} of {d.changedFiles} files.</p>{/if}
+        {#if d.changedFiles > view.files.length}<p class="muted pad">{serviceName(remote.service)} lists the first {view.files.length} of {d.changedFiles} files.</p>{/if}
       </div>
       <Splitter axis="x" size={panes.fileList} min={180} max={600} onchange={(s) => setPane('fileList', s)} />
       <div class="diff">
         {#if file}
           {#key file.path}
+            {@const outdated = fileThreads.filter((t) => t[0].line === null)}
+            {#if outdated.length}
+              <details class="outdated">
+                <summary>{outdated.length} outdated {outdated.length === 1 ? 'thread' : 'threads'} (the code changed since)</summary>
+                {#each outdated as t (t[0].id)}
+                  <Thread comments={t} {files} {issues} {site} onsend={(b) => sendLine(b, null, t[0].thread)} onopen={(u) => openWeb(u, repo)} />
+                {/each}
+              </details>
+            {/if}
+            {#snippet notes(old: number | null, now: number | null)}
+              {#each fileThreads.filter((t) => here(t, old, now)) as t (t[0].id)}
+                <Thread comments={t} {files} {issues} {site} onsend={(b) => sendLine(b, null, t[0].thread)} onopen={(u) => openWeb(u, repo)} />
+              {/each}
+              {#if drafting && drafting.path === file?.path && (drafting.side === 'LEFT' ? drafting.line === old : drafting.line === now)}
+                {@const at = drafting}
+                <Thread comments={[]} fresh {files} {issues} {site} onsend={(b) => sendLine(b, at, null)} oncancel={() => (drafting = null)} />
+              {/if}
+            {/snippet}
             <DiffView
               target={{ kind: 'patch', key: `${repo.id}:${d.number}:${d.headSha}`, patch: file.patch }}
               file={{ path: file.path, oldPath: file.previousPath, status: statusOf(file) }}
+              annotate={notes}
+              oncomment={d.state === 'open' ? (side, line, otherLine) => (drafting = { path: file.path, oldPath: file.previousPath, side, line, otherLine }) : undefined}
             />
           {/key}
         {:else}
@@ -489,5 +594,45 @@
   .diff {
     flex: 1;
     min-width: 0;
+  }
+  .conv {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .conv-who {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    margin-bottom: 2px;
+  }
+  .new-comment {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+    box-sizing: border-box;
+    font: inherit;
+    resize: vertical;
+  }
+  .comment-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 6px;
+  }
+  .threads {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+  .outdated {
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+  .outdated summary {
+    cursor: pointer;
   }
 </style>

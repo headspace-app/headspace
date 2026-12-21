@@ -5,10 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use headspace_git::cli::{Git, Outcome};
-use headspace_git::{ConflictSides, MergeMode, Operation, Progress, PullMode, PushOptions};
+use headspace_git::{
+    ConflictSides, MergeMode, Operation, Progress, PullMode, PullSource, PushOptions,
+};
+use headspace_hosting::Service;
 use tauri::State;
 use tauri::ipc::Channel;
 
+use crate::accounts::{Hosting, hosted_remotes};
 use crate::askpass::{self, Askpass};
 use crate::commands::{CmdResult, CommandError, blocking};
 use crate::config::AppConfig;
@@ -119,23 +123,57 @@ pub async fn repo_fetch(
     .await
 }
 
-/// Check out a pull request (see `Git::checkout_pull`). False: the existing local branch has
-/// commits of its own and was not updated.
+/// Check out a pull request (see `Git::checkout_pull`): `head`, a branch of `remote`'s own
+/// repository; otherwise fetched the service's way (GitHub's `refs/pull/<n>/head`, GitLab's
+/// `refs/merge-requests/<n>/head`, or the fork's branch on Bitbucket: `head_repo` and
+/// `head_ref`). False: the existing local branch has commits of its own and was not updated.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn repo_checkout_pull_request(
     repos: State<'_, Repos>,
     config: State<'_, AppConfig>,
     askpass: State<'_, Arc<Askpass>>,
+    hosting: State<'_, Hosting>,
     id: u32,
     remote: String,
     number: u64,
     head: Option<String>,
+    head_repo: Option<String>,
+    head_ref: Option<String>,
     branch: String,
     progress: Channel<String>,
 ) -> CmdResult<bool> {
+    let hosted = hosted_remotes(&repos, &hosting, id)?
+        .into_iter()
+        .find(|r| r.remote == remote);
+    let (from, refname) = match hosted.as_ref().and_then(|r| r.service) {
+        Some(Service::Bitbucket) if head.is_none() => {
+            let (Some(repo), Some(r)) = (head_repo, head_ref) else {
+                return Err(CommandError::Other(
+                    "The pull request's fork is gone: its commits can't be fetched.".into(),
+                ));
+            };
+            let host = hosted.map(|h| h.repo.host).unwrap_or_default();
+            (
+                format!("https://{host}/{repo}.git"),
+                format!("refs/heads/{r}"),
+            )
+        }
+        Some(Service::Gitlab) => (remote.clone(), format!("refs/merge-requests/{number}/head")),
+        _ => (remote.clone(), format!("refs/pull/{number}/head")),
+    };
     network(&repos, &config, &askpass, id, progress, move |g, d, p| {
-        g.checkout_pull(d, &remote, number, head.as_deref(), &branch, p)
+        let source = match &head {
+            Some(h) => PullSource::Branch {
+                remote: &remote,
+                head: h,
+            },
+            None => PullSource::Ref {
+                from: &from,
+                refname: &refname,
+            },
+        };
+        g.checkout_pull(d, source, &branch, p)
     })
     .await
 }

@@ -76,7 +76,7 @@
     {#each accounts.list as a (a.id)}
       <div class="row static" title="{a.login} on {a.host}"><CircleUserRound size={14} strokeWidth={1.6} /> <span class="name">{a.login}</span><span class="host">{a.host}</span></div>
     {/each}
-    <button class="row action" onclick={() => (accounts.signIn = { host: 'github.com' })}><Plus size={14} strokeWidth={1.6} /> {accounts.list.length ? 'Add Account…' : 'Sign In to GitHub…'}</button>
+    <button class="row action" onclick={() => (accounts.signIn = {})}><Plus size={14} strokeWidth={1.6} /> {accounts.list.length ? 'Add Account…' : 'Sign In…'}</button>
   {/if}
 </section>
 

@@ -24,7 +24,8 @@
   } from '@lucide/svelte';
   import type { Component, Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import type { BranchRef, RemoteBranch, Stash } from '../ipc';
+  import type { BranchRef, PullSummary, RemoteBranch, Stash } from '../ipc';
+  import PullIcon from '../pulls/PullIcon.svelte';
   import { confirmDanger } from '../ui/confirm';
   import { popup } from '../ui/menu';
   import { buildTree, byName, type TreeNode } from '../tree';
@@ -184,7 +185,7 @@
   </div>
 {/snippet}
 
-{#snippet item(depth: number, icon: Component, label: string, oid: string | null, opts: { current?: boolean; hint?: string; title?: string; onclick?: () => void; oncontext?: () => void; ondblclick?: () => void })}
+{#snippet item(depth: number, icon: Component, label: string, oid: string | null, opts: { current?: boolean; hint?: string; pull?: PullSummary | null; title?: string; onclick?: () => void; oncontext?: () => void; ondblclick?: () => void })}
   {@const Icon = icon}
   <button
     class="item"
@@ -202,14 +203,16 @@
   >
     <Icon size={14} strokeWidth={1.7} />
     <span class="label">{label}</span>
+    {#if opts.pull}<span class="pr"><PullIcon pull={opts.pull} size={12} />#{opts.pull.number}</span>{/if}
     {#if opts.hint}<span class="hint">{opts.hint}</span>{/if}
     {#if opts.current}<Check size={14} strokeWidth={2.4} class="check" />{/if}
   </button>
 {/snippet}
 
 <!-- A branch: the item plus a ⋯ button on hover that opens the same menu as a right-click. -->
-{#snippet branchRow(depth: number, label: string, oid: string, ref: string, opts: { current?: boolean; hint?: string; title: string; menu: (at?: { x: number; y: number }) => void; ondblclick: () => void; drag: actions.DragBranch })}
+{#snippet branchRow(depth: number, label: string, oid: string, ref: string, opts: { current?: boolean; hint?: string; title: string; pull: PullSummary | null; menu: (at?: { x: number; y: number }) => void; ondblclick: () => void; drag: actions.DragBranch })}
   {@const hidden = repo.isHidden(ref)}
+  {@const pullText = opts.pull ? `\nPull request #${opts.pull.number}: ${opts.pull.title}` : ''}
   <div
     class="row"
     class:dim={hidden}
@@ -223,7 +226,8 @@
     {@render item(depth, repo.isPinned(ref) ? Pin : GitBranch, label, oid, {
       current: opts.current,
       hint: [opts.hint, hidden ? 'hidden' : ''].filter(Boolean).join(' · '),
-      title: hidden ? `${opts.title} (hidden in the commit list)` : opts.title,
+      pull: opts.pull,
+      title: (hidden ? `${opts.title} (hidden in the commit list)` : opts.title) + pullText,
       // A hidden branch's commit may not be in the list: show it on its own then.
       onclick: async () => {
         if (!(await repo.selectOid(oid))) await repo.showCommit(oid);
@@ -240,6 +244,7 @@
     current: b.isHead,
     hint: counts(b) || (b.upstreamGone ? 'gone' : ''),
     title: b.upstream ? `${b.name} → ${b.upstream}` : b.name,
+    pull: b.upstreamGone ? null : (repo.pullFor(b.upstream)?.pull ?? null),
     menu: (at) => actions.branchMenu(repo, b, at),
     ondblclick: () => !b.isHead && void actions.checkout(repo, b.name),
     drag: { kind: 'local', branch: b },
@@ -249,6 +254,7 @@
 {#snippet remoteBranch(b: RemoteBranch, label: string, depth: number)}
   {@render branchRow(depth, label, b.oid, remoteRef(b), {
     title: b.fullName,
+    pull: repo.pullFor(b.fullName)?.pull ?? null,
     menu: (at) => actions.remoteBranchMenu(repo, b, at),
     ondblclick: () => void actions.checkoutRemote(repo, b),
     drag: { kind: 'remote', branch: b },
@@ -556,6 +562,16 @@
   .row:hover .more {
     display: flex;
   }
+  .pr {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .row:hover .pr,
   .row:hover .hint,
   .row:hover .item :global(.check) {
     visibility: hidden;

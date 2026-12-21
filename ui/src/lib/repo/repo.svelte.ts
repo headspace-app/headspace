@@ -7,6 +7,7 @@ import type {
   CommitDetails,
   HistoryRow,
   HostedRemote,
+  PullSummary,
   LineAction,
   LineRef,
   Operation,
@@ -17,6 +18,7 @@ import type {
   WorkingStatus,
 } from '../ipc';
 import { nextMatch } from '../commits/search';
+import { issuesBase } from '../hosting';
 
 export const PAGE_SIZE = 200;
 
@@ -76,8 +78,11 @@ export class RepoTab {
   operation = $state<Operation | null>(null);
   /** A file for the File Tree to select (Quick Launch). */
   revealFile = $state<string | null>(null);
-  /** Remotes on GitHub (or another hosting service), `origin` first. */
+  /** Remotes on a hosting service (or a known host), `origin` first. */
   hosted = $state<HostedRemote[]>([]);
+  /** Open pull requests by the branch they come from (`owner/name` + newline + branch). */
+  branchPulls = $state<Map<string, { remote: string; pull: PullSummary }>>(new Map());
+  #branchPullsAt = 0;
   /** The Pull Requests view: open one at this number when it next shows. */
   pullToShow = $state<{ remote: string; number: number } | null>(null);
   /** The commit message being written. */
@@ -161,14 +166,47 @@ export class RepoTab {
     this.lfs = this.info.bare ? null : await ipc.repoLfsInfo(this.id).catch(() => null);
   }
 
-  /** Which remotes are on GitHub, and the accounts for them (again after signing in). */
+  /** Which remotes are on GitHub, GitLab or Bitbucket, and the accounts for them (again after
+   * signing in). */
   async loadHosted() {
     this.hosted = await ipc.repoHostedRemotes(this.id).catch(() => []);
+    void this.loadBranchPulls(false);
+  }
+
+  /**
+   * The open pull requests of the hosted remotes, for the branch list. Refs change often
+   * (every fetch): without `force`, at most once a minute.
+   */
+  async loadBranchPulls(force = true) {
+    if (!this.hosted.some((h) => h.service && h.account)) {
+      if (this.branchPulls.size) this.branchPulls = new Map();
+      return;
+    }
+    if (!force && Date.now() - this.#branchPullsAt < 60_000) return;
+    this.#branchPullsAt = Date.now();
+    const found = await ipc.repoBranchPullRequests(this.id).catch(() => null);
+    if (!found) return;
+    this.branchPulls = new Map(
+      found.filter((f) => f.pull.headRepo).map((f) => [`${f.pull.headRepo!.toLowerCase()}\n${f.pull.headRef}`, f]),
+    );
+  }
+
+  /** The open pull request from a remote branch (`origin/feature`), if any. */
+  pullFor(remoteBranch: string | null): { remote: string; pull: PullSummary } | null {
+    if (!remoteBranch || !this.branchPulls.size) return null;
+    const h = this.hosted
+      .filter((x) => remoteBranch.startsWith(`${x.remote}/`))
+      .sort((a, b) => b.remote.length - a.remote.length)[0];
+    if (!h) return null;
+    const branch = remoteBranch.slice(h.remote.length + 1);
+    return this.branchPulls.get(`${h.repo.owner}/${h.repo.name}`.toLowerCase() + `\n${branch}`) ?? null;
   }
 
   /** The web page for `#123` links in commit messages: origin's repository. */
-  get webUrl(): string | null {
-    return this.hosted[0]?.webUrl ?? null;
+  /** Where `#123` in commit messages points: the first hosted remote's issues. */
+  get issuesUrl(): string | null {
+    const h = this.hosted[0];
+    return h ? issuesBase(h.webUrl, h.service) : null;
   }
 
   async loadStatus() {

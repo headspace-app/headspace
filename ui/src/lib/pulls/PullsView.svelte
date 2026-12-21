@@ -1,6 +1,6 @@
 <script lang="ts">
   // The Pull Requests view: a bar (remote, Open / Closed / All, filter, New Pull Request),
-  // the list on the left and the selected pull request on the right. Without a GitHub remote
+  // the list on the left and the selected pull request on the right. Without a hosted remote
   // or a signed-in account it says what to do instead.
   import { ExternalLink, GitPullRequest, Plus, RefreshCw, Search } from '@lucide/svelte';
   import { accounts } from '../accounts/accounts.svelte';
@@ -10,14 +10,15 @@
   import { panes, setPane } from '../ui/panes.svelte';
   import Placeholder from '../ui/Placeholder.svelte';
   import Splitter from '../ui/Splitter.svelte';
-  import { createPullRequest, githubRemotes, openOnGitHub } from './actions';
+  import { createPullRequest, hostedRemotes, openWeb } from './actions';
+  import { pullsUrl, siteName } from '../hosting';
   import PullDetail from './PullDetail.svelte';
   import PullIcon from './PullIcon.svelte';
   import { pullsOf } from './state.svelte';
 
   let { repo }: { repo: RepoTab } = $props();
   const pulls = $derived(pullsOf(repo));
-  const remotes = $derived(githubRemotes(repo));
+  const remotes = $derived(hostedRemotes(repo));
   const remote = $derived(pulls.hosted);
   const account = $derived(remote ? accounts.forHost(remote.repo.host) : undefined);
 
@@ -88,12 +89,12 @@
 </script>
 
 {#if !remotes.length}
-  <Placeholder icon={GitPullRequest} title="No GitHub remote" text="Pull requests show here for repositories with a remote on GitHub. Add one with “Add Remote…” in the sidebar." />
+  <Placeholder icon={GitPullRequest} title="No hosted remote" text="Pull requests show here for repositories with a remote on GitHub, GitLab or Bitbucket. Add one with “Add Remote…” in the sidebar. For GitHub Enterprise or your own GitLab server, sign in to it first." />
 {:else if !remote}
   <Placeholder icon={GitPullRequest} title="Pull Requests" text="Reading remotes…" />
 {:else if accounts.loaded && !account}
   <Placeholder icon={GitPullRequest} title="Sign in to see pull requests" text="Sign in to {remote.repo.host} to see the pull requests of {remote.repo.owner}/{remote.repo.name}, check them out and create new ones.">
-    <button class="btn primary" onclick={() => (accounts.signIn = { host: remote.repo.host })}>Sign In to GitHub…</button>
+    <button class="btn primary" onclick={() => (accounts.signIn = { service: remote.service ?? undefined, host: remote.repo.host })}>Sign In to {siteName(remote)}…</button>
   </Placeholder>
 {:else}
   <div class="pulls">
@@ -116,7 +117,7 @@
       </label>
       <span class="spacer"></span>
       <button class="icon" title="Refresh" aria-label="Refresh" disabled={pulls.loading} onclick={refresh}><RefreshCw size={14} /></button>
-      <button class="icon" title="Open on GitHub" aria-label="Open on GitHub" onclick={() => openOnGitHub(`${remote.webUrl}/pulls`, repo)}><ExternalLink size={14} /></button>
+      <button class="icon" title="Open on {siteName(remote)}" aria-label="Open on {siteName(remote)}" onclick={() => openWeb(pullsUrl(remote), repo)}><ExternalLink size={14} /></button>
       <button class="btn small new" disabled={repo.busy} onclick={() => void createPullRequest(repo)}><Plus size={13} /> New Pull Request</button>
     </div>
 

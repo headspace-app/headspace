@@ -55,15 +55,26 @@ export function reviewSummary(reviews: Review[]): { approved: string[]; changes:
   return { approved: by('APPROVED'), changes: by('CHANGES_REQUESTED'), commented: by('COMMENTED') };
 }
 
+/** Review comments grouped into their threads, threads in the order they started. */
+export function groupThreads<C extends { thread: string }>(comments: C[]): C[][] {
+  const by = new Map<string, C[]>();
+  for (const c of comments) {
+    const t = by.get(c.thread);
+    if (t) t.push(c);
+    else by.set(c.thread, [c]);
+  }
+  return [...by.values()];
+}
+
 export type Segment = { text: string; url?: string };
 
 const LINK = /(https?:\/\/[^\s<>"']+)|(^|[\s(\[])#(\d+)\b/g;
 
 /**
- * Text split into plain parts and links: web URLs, and `#123` as the issue or pull request
- * on `webUrl` (GitHub sends issue links for pull requests to the pull request).
+ * Text split into plain parts and links: web URLs, and `#123` as that issue under `issues`
+ * (`…/issues`; GitHub sends issue links for pull requests to the pull request).
  */
-export function linkify(text: string, webUrl: string | null): Segment[] {
+export function linkify(text: string, issues: string | null): Segment[] {
   const out: Segment[] = [];
   let at = 0;
   const plain = (s: string) => {
@@ -80,10 +91,10 @@ export function linkify(text: string, webUrl: string | null): Segment[] {
       plain(text.slice(at, start));
       out.push({ text: url, url });
       at = start + url.length;
-    } else if (webUrl) {
+    } else if (issues) {
       const lead = m[2];
       plain(text.slice(at, start) + lead);
-      out.push({ text: `#${m[3]}`, url: `${webUrl}/issues/${m[3]}` });
+      out.push({ text: `#${m[3]}`, url: `${issues}/${m[3]}` });
       at = start + m[0].length;
     }
   }

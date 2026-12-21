@@ -30,7 +30,7 @@
   {:else}
     <p class="none">Sign in to see pull requests and create them from Headspace.</p>
   {/each}
-  <button class="btn small add" onclick={() => (accounts.signIn = { host: 'github.com' })}><Plus size={13} /> Sign In to GitHub…</button>
+  <button class="btn small add" onclick={() => (accounts.signIn = {})}><Plus size={13} /> Add Account…</button>
   {#if error}<p class="error">{error}</p>{/if}
 </div>
 

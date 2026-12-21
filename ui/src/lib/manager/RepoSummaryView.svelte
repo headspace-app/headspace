@@ -86,9 +86,11 @@
             <span class="url selectable" title={r.url}>{r.url}</span>
             {#if r.webUrl}
               <button class="link" onclick={() => open(r.webUrl!)}>Repository <ExternalLink size={11} /></button>
-              {#if r.github}
-                <button class="link" onclick={() => open(`${r.webUrl}/issues`)}>Issues <ExternalLink size={11} /></button>
-                <button class="link" onclick={() => open(`${r.webUrl}/pulls`)}>Pull Requests <ExternalLink size={11} /></button>
+              {#if r.issuesUrl}
+                <button class="link" onclick={() => open(r.issuesUrl!)}>Issues <ExternalLink size={11} /></button>
+              {/if}
+              {#if r.pullsUrl}
+                <button class="link" onclick={() => open(r.pullsUrl!)}>Pull Requests <ExternalLink size={11} /></button>
               {/if}
             {/if}
           </div>

@@ -5,7 +5,9 @@ use std::path::Path;
 use std::process::Command;
 
 use headspace_git::cli::{Git, Outcome};
-use headspace_git::{MergeMode, Progress, PullMode, PushOptions, Repository, SideChange};
+use headspace_git::{
+    MergeMode, Progress, PullMode, PullSource, PushOptions, Repository, SideChange,
+};
 
 /// Runs git with line endings left alone, whatever the system config says (Git for Windows
 /// turns `core.autocrlf` on), and makes new repositories keep it that way.
@@ -425,7 +427,17 @@ fn checks_out_pull_requests() {
     );
     git(&r.a, &["switch", "-q", "main"]);
 
-    let (done, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 3, Some("feature"), "feature", p));
+    let (done, _) = quiet(|p| {
+        g.checkout_pull(
+            &r.b,
+            PullSource::Branch {
+                remote: "origin",
+                head: "feature",
+            },
+            "feature",
+            p,
+        )
+    });
     assert!(done.unwrap());
     assert_eq!(branch(&r.b), "feature");
     assert_eq!(
@@ -433,7 +445,7 @@ fn checks_out_pull_requests() {
         "origin/feature"
     );
 
-    let (done, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 7, None, "pr-7", p));
+    let (done, _) = quiet(|p| g.checkout_pull(&r.b, PULL_7, "pr-7", p));
     assert!(done.unwrap());
     assert_eq!(branch(&r.b), "pr-7");
     assert!(r.b.join("k.txt").exists());
@@ -446,7 +458,7 @@ fn checks_out_pull_requests() {
         &["push", "-q", "origin", "fork-work:refs/pull/7/head"],
     );
     git(&r.b, &["switch", "-q", "main"]);
-    let (done, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 7, None, "pr-7", p));
+    let (done, _) = quiet(|p| g.checkout_pull(&r.b, PULL_7, "pr-7", p));
     assert!(done.unwrap());
     assert_eq!(std::fs::read_to_string(r.b.join("k.txt")).unwrap(), "k2\n");
 
@@ -458,14 +470,23 @@ fn checks_out_pull_requests() {
         &r.a,
         &["push", "-q", "origin", "fork-work:refs/pull/7/head"],
     );
-    let (done, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 7, None, "pr-7", p));
+    let (done, _) = quiet(|p| g.checkout_pull(&r.b, PULL_7, "pr-7", p));
     assert!(!done.unwrap());
     assert_eq!(branch(&r.b), "pr-7");
     assert!(r.b.join("mine.txt").exists());
 
-    let (bad, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 9, None, "-x", p));
+    let (bad, _) = quiet(|p| g.checkout_pull(&r.b, PULL_9, "-x", p));
     assert!(bad.is_err());
 }
+
+const PULL_7: PullSource = PullSource::Ref {
+    from: "origin",
+    refname: "refs/pull/7/head",
+};
+const PULL_9: PullSource = PullSource::Ref {
+    from: "origin",
+    refname: "refs/pull/9/head",
+};
 
 #[test]
 fn fast_forward_a_branch_without_checking_it_out() {

@@ -5,6 +5,7 @@
   import { Check, Ellipsis, GitBranch, Plus, RefreshCw } from '@lucide/svelte';
   import { relativeTime, shortDate } from '../format';
   import type { RemoteBranch } from '../ipc';
+  import PullIcon from '../pulls/PullIcon.svelte';
   import * as actions from '../repo/actions';
   import type { RepoTab } from '../repo/repo.svelte';
   import { branchRows, isStale, type BranchRow, type BranchSort } from './branches';
@@ -23,6 +24,14 @@
   function menu(r: BranchRow) {
     if (r.local) actions.branchMenu(repo, r.local);
     else if (r.remote) actions.remoteBranchMenu(repo, remoteBranch(r));
+  }
+
+  /** The branch's open pull request (by its upstream, or the remote branch itself). */
+  const pullOf = (r: BranchRow) => repo.pullFor(r.local ? (r.local.upstreamGone ? null : r.local.upstream) : (r.remote?.fullName ?? null));
+
+  function showPull(remote: string, number: number) {
+    repo.pullToShow = { remote, number };
+    repo.view = 'pulls';
   }
 
   function open(r: BranchRow) {
@@ -58,6 +67,18 @@
                 {#if r.local?.isHead}<Check size={13} strokeWidth={2.4} class="check" />{:else}<GitBranch size={13} strokeWidth={1.7} />{/if}
                 <span class="text">{r.name}</span>
                 {#if isStale(r.last)}<span class="tag" title="No commits in over 90 days">stale</span>{/if}
+                {#if pullOf(r)}
+                  {@const p = pullOf(r)!}
+                  <button
+                    class="pr"
+                    title="Pull request #{p.pull.number}: {p.pull.title}"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      showPull(p.remote, p.pull.number);
+                    }}
+                    ondblclick={(e) => e.stopPropagation()}><PullIcon pull={p.pull} size={12} />#{p.pull.number}</button
+                  >
+                {/if}
               </span>
             </td>
             <td class="muted">
@@ -245,5 +266,22 @@
   }
   .more button:hover {
     background: var(--bg-active);
+  }
+  .pr {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 5px;
+    font: inherit;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    font-variant-numeric: tabular-nums;
+  }
+  .pr:hover {
+    color: var(--fg);
+    background: var(--bg-hover);
   }
 </style>

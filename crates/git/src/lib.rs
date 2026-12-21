@@ -33,7 +33,8 @@ pub use inspect::{Blame, BlameCommit, BlameLine, BlamePrevious, FileRevision};
 pub use lfs::{LfsInfo, LfsPointer, lfs_pointer};
 pub use linked::{WorktreeCheckout, worktree_folder};
 pub use ops::{
-    ConflictSides, MergeMode, Operation, Progress, PullMode, PushOptions, SideChange, both_path,
+    ConflictSides, MergeMode, Operation, Progress, PullMode, PullSource, PushOptions, SideChange,
+    both_path,
 };
 pub use refs::{
     BranchRef, LastCommit, Refs, RemoteBranch, RemoteRefs, Stash, Submodule, SubmoduleState, Tag,

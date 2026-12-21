@@ -1,6 +1,6 @@
 [package]
 name = "headspace-hosting"
-description = "GitHub: sign-in (device flow or token), pull requests, checks and reviews"
+description = "GitHub, GitLab and Bitbucket: sign-in, pull requests, checks and reviews"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
