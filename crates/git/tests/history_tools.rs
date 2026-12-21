@@ -399,3 +399,45 @@ fn summary_statistics_and_finding_repositories() {
         .collect();
     assert_eq!(found, ["a", "group/b"]);
 }
+
+#[test]
+fn hidden_branches_leave_the_history() {
+    let dir = repo();
+    let d = dir.path();
+    git(d, &["switch", "-qc", "noise"]);
+    let only_noise = commit(d, "n.txt", "n\n", "noise only");
+    git(d, &["switch", "-qc", "both"]);
+    let shared = commit(d, "s.txt", "s\n", "shared");
+    git(d, &["switch", "-q", "main"]);
+    let r = Repository::open(d).unwrap();
+
+    let all = r.history().unwrap();
+    assert!(all.find(&only_noise).is_some());
+
+    // "noise" hidden: its own commit goes, but one "both" also reaches stays.
+    let hidden = std::collections::HashSet::from(["refs/heads/noise".to_owned()]);
+    let h = r.history_hiding(&hidden).unwrap();
+    assert!(h.find(&shared).is_some());
+    assert!(h.find(&only_noise).is_some(), "reachable from “both”");
+    let hidden = std::collections::HashSet::from([
+        "refs/heads/noise".to_owned(),
+        "refs/heads/both".to_owned(),
+    ]);
+    let h = r.history_hiding(&hidden).unwrap();
+    assert!(h.find(&shared).is_none());
+    assert!(h.find(&only_noise).is_none());
+    assert_eq!(h.len(), 1);
+
+    // The checked-out branch always shows, even when hidden.
+    git(d, &["switch", "-q", "both"]);
+    let h = r.history_hiding(&hidden).unwrap();
+    assert!(h.find(&shared).is_some());
+    let names: Vec<_> = h
+        .labels
+        .values()
+        .flatten()
+        .map(|l| l.name.clone())
+        .collect();
+    assert!(names.contains(&"both".to_owned()));
+    assert!(!names.contains(&"noise".to_owned()));
+}

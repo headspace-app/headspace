@@ -2,7 +2,7 @@
 //! holding the libgit2 handle, the commit list (built once per refresh and served in pages)
 //! and a file watcher.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -21,6 +21,7 @@ use crate::commands::{CmdResult, CommandError, blocking};
 use crate::config::AppConfig;
 use crate::state::StateStore;
 use crate::watcher::{self, RepoWatcher};
+use headspace_config::BranchPrefs;
 
 /// Most rows one page request may ask for.
 const MAX_PAGE: usize = 2_000;
@@ -31,6 +32,8 @@ pub struct Session {
     _watcher: Mutex<Option<RepoWatcher>>,
     /// The network operation in progress, for cancelling.
     pub(crate) running: Mutex<Option<cli::Running>>,
+    /// Branches left out of the commit list (full ref names).
+    hidden: RwLock<HashSet<String>>,
 }
 
 #[derive(Default)]
@@ -59,7 +62,8 @@ impl Session {
 
     fn reload_history(&self) -> CmdResult<Arc<History>> {
         let started = std::time::Instant::now();
-        let h = Arc::new(self.repo.lock().history()?);
+        let hidden = self.hidden.read().clone();
+        let h = Arc::new(self.repo.lock().history_hiding(&hidden)?);
         tracing::debug!(commits = h.len(), elapsed = ?started.elapsed(), "history loaded");
         *self.history.write() = Some(h.clone());
         Ok(h)
@@ -71,6 +75,7 @@ impl Session {
 pub struct Opened {
     id: u32,
     info: RepoInfo,
+    branch_prefs: BranchPrefs,
 }
 
 #[tauri::command]
@@ -84,6 +89,7 @@ pub async fn repo_open(
     let info = repo.info()?;
     let id = repos.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     let watcher = watcher::watch(app, id, &info.path, &info.git_dir);
+    let branch_prefs = store.branch_prefs(&info.path.to_string_lossy());
     repos.sessions.write().insert(
         id,
         Arc::new(Session {
@@ -91,10 +97,31 @@ pub async fn repo_open(
             history: RwLock::new(None),
             _watcher: Mutex::new(watcher),
             running: Mutex::new(None),
+            hidden: RwLock::new(branch_prefs.hidden.iter().cloned().collect()),
         }),
     );
     store.touch_recent(&info.path.to_string_lossy());
-    Ok(Opened { id, info })
+    Ok(Opened {
+        id,
+        info,
+        branch_prefs,
+    })
+}
+
+/// Save the repository's pinned and hidden branches. The commit list is rebuilt on the
+/// next `repo_history` with `reload`.
+#[tauri::command]
+pub fn repo_save_branch_prefs(
+    repos: State<'_, Repos>,
+    store: State<'_, StateStore>,
+    id: u32,
+    prefs: BranchPrefs,
+) -> CmdResult<()> {
+    let s = repos.get(id)?;
+    let path = s.repo.lock().info()?.path;
+    store.save_branch_prefs(&path.to_string_lossy(), prefs.clone())?;
+    *s.hidden.write() = prefs.hidden.into_iter().collect();
+    Ok(())
 }
 
 #[tauri::command]

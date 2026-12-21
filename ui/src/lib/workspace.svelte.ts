@@ -21,7 +21,7 @@ class Workspace {
       return true;
     }
     try {
-      const { id, info } = await ipc.repoOpen(path);
+      const { id, info, branchPrefs } = await ipc.repoOpen(path);
       // The path may have been a subfolder: check again with the repository's root.
       const again = tabs.findRepo(info.path);
       if (again) {
@@ -29,7 +29,7 @@ class Workspace {
         tabs.activate(again.id);
         return true;
       }
-      const repo = new RepoTab(id, info);
+      const repo = new RepoTab(id, info, branchPrefs);
       tabs.addRepo(repo);
       this.persist();
       void ipc.stateGet().then((s) => (this.recent = s.recent));

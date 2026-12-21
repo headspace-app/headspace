@@ -21,7 +21,14 @@ export type TreeNode<T> = TreeFolder<T> | TreeLeaf<T>;
  * Build a tree; folders come before leaves, each group in input order (callers sort).
  * With `compact`, single-child folder chains merge (`src/lib` instead of `src` › `lib`).
  */
-export function buildTree<T>(items: T[], pathOf: (item: T) => string, compact = false): TreeNode<T>[] {
+/** Sorts names the way people read them: case ignored, `v2` before `v10`. */
+export const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Folders first, each group in the items' order; with `alphabetical`, folders and items
+ * together by name at every level (branches: `develop`, `feature/`, `main`).
+ */
+export function buildTree<T>(items: T[], pathOf: (item: T) => string, compact = false, alphabetical = false): TreeNode<T>[] {
   const root: TreeFolder<T> = { kind: 'folder', name: '', path: '', children: [] };
   for (const item of items) {
     const parts = pathOf(item).split('/');
@@ -47,6 +54,7 @@ export function buildTree<T>(items: T[], pathOf: (item: T) => string, compact = 
       }
       return f;
     });
+    if (alphabetical) return out.sort((a, b) => byName(a.name, b.name));
     return [...out.filter((n) => n.kind === 'folder'), ...out.filter((n) => n.kind === 'leaf')];
   };
   return finish(root.children);

@@ -257,7 +257,14 @@ export interface Blob {
   content: BlobContent;
 }
 
-export const repoOpen = (path: string) => invoke<{ id: RepoId; info: RepoInfo }>('repo_open', { path });
+/** Pinned and hidden branches of a repository (full ref names: `refs/heads/main`). */
+export interface BranchPrefs {
+  pinned: string[];
+  hidden: string[];
+}
+
+export const repoOpen = (path: string) => invoke<{ id: RepoId; info: RepoInfo; branchPrefs: BranchPrefs }>('repo_open', { path });
+export const repoSaveBranchPrefs = (id: RepoId, prefs: BranchPrefs) => invoke<void>('repo_save_branch_prefs', { id, prefs });
 export const repoClose = (id: RepoId) => invoke<void>('repo_close', { id });
 export const repoInfo = (id: RepoId) => invoke<RepoInfo>('repo_info', { id });
 export const repoChangeCount = (id: RepoId) => invoke<number>('repo_change_count', { id });
@@ -403,6 +410,9 @@ export const repoCreateBranch = (id: RepoId, name: string, start: string | null,
   invoke<void>('repo_create_branch', { id, name, start, checkout });
 export const repoDeleteBranch = (id: RepoId, name: string, force: boolean) =>
   invoke<void>('repo_delete_branch', { id, name, force });
+/** Fast-forward `branch` to `onto` without checking it out (or with a merge if it is). */
+export const repoFastForwardBranch = (id: RepoId, branch: string, onto: string) =>
+  invoke<void>('repo_fast_forward_branch', { id, branch, onto });
 export const repoRenameBranch = (id: RepoId, old: string, name: string) =>
   invoke<void>('repo_rename_branch', { id, old, new: name });
 export const repoSetUpstream = (id: RepoId, branch: string, upstream: string | null) =>

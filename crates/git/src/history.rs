@@ -3,7 +3,7 @@
 //! the UI in pages.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use headspace_graph::{Node, Row};
 use serde::Serialize;
@@ -158,7 +158,14 @@ impl Repository {
     /// The walk and ordering are our own rather than libgit2's revwalk: reading each commit
     /// once and sorting in memory is markedly faster on large histories.
     pub fn history(&self) -> Result<History> {
-        let raws = self.read_commits()?;
+        self.history_hiding(&HashSet::new())
+    }
+
+    /// The history without the branches in `hidden` (full ref names, `refs/heads/x`,
+    /// `refs/remotes/origin/y`): their commits are left out unless another branch, a tag or
+    /// HEAD reaches them, and their labels are not shown. HEAD always counts.
+    pub fn history_hiding(&self, hidden: &HashSet<String>) -> Result<History> {
+        let raws = self.read_commits(hidden)?;
         let order = date_order(&raws);
 
         let mut position = vec![0usize; raws.len()];
@@ -195,19 +202,20 @@ impl Repository {
         Ok(History {
             commits,
             rows,
-            labels: self.labels()?,
+            labels: self.labels(hidden)?,
             index,
         })
     }
 
-    fn read_commits(&self) -> Result<Vec<Raw>> {
+    fn read_commits(&self, hidden: &HashSet<String>) -> Result<Vec<Raw>> {
         let mut stack: Vec<git2::Oid> = Vec::new();
         for r in self.repo.references()? {
             let r = r?;
             let Ok(name) = r.name() else { continue };
             let wanted = ["refs/heads/", "refs/remotes/", "refs/tags/"]
                 .iter()
-                .any(|p| name.starts_with(p));
+                .any(|p| name.starts_with(p))
+                && !hidden.contains(name);
             if wanted && let Ok(c) = r.peel_to_commit() {
                 stack.push(c.id());
             }
@@ -253,7 +261,7 @@ impl Repository {
         Ok(out)
     }
 
-    fn labels(&self) -> Result<HashMap<String, Vec<RefLabel>>> {
+    fn labels(&self, hidden: &HashSet<String>) -> Result<HashMap<String, Vec<RefLabel>>> {
         let mut labels: HashMap<String, Vec<RefLabel>> = HashMap::new();
         let head = self.repo.head().ok();
         let detached = self.repo.head_detached().unwrap_or(false);
@@ -268,6 +276,10 @@ impl Repository {
         for r in self.repo.references()? {
             let r = r?;
             let Ok(full) = r.name() else { continue };
+            let current = !detached && head_name.as_deref() == Some(full);
+            if hidden.contains(full) && !current {
+                continue;
+            }
             let kind = if full.starts_with("refs/heads/") {
                 RefLabelKind::Branch
             } else if full.starts_with("refs/remotes/") {
@@ -289,7 +301,7 @@ impl Repository {
                 .push(RefLabel {
                     name: r.shorthand().unwrap_or(full).to_owned(),
                     kind,
-                    current: !detached && head_name.as_deref() == Some(full),
+                    current,
                 });
         }
         for l in labels.values_mut() {

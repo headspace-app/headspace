@@ -234,6 +234,21 @@ pub async fn repo_delete_branch(
     .await
 }
 
+/// Fast-forward `branch` to `onto` (checked out or not).
+#[tauri::command]
+pub async fn repo_fast_forward_branch(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    branch: String,
+    onto: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.fast_forward_branch(d, &branch, &onto)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn repo_rename_branch(
     repos: State<'_, Repos>,

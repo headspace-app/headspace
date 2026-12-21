@@ -3,6 +3,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import * as ipc from '../ipc';
 import type {
+  BranchPrefs,
   CommitDetails,
   HistoryRow,
   HostedRemote,
@@ -19,6 +20,8 @@ import { nextMatch } from '../commits/search';
 
 export const PAGE_SIZE = 200;
 
+const toggled = (list: string[], item: string) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
+
 /** The main area: Local Changes, or one of the tabs above it. */
 export type RepoView = 'changes' | 'commits' | 'branches' | 'pulls' | 'tree' | 'contributors';
 
@@ -26,6 +29,8 @@ export class RepoTab {
   readonly id: RepoId;
   info = $state<RepoInfo>()!;
   refs = $state<Refs | null>(null);
+  /** Pinned and hidden branches (full ref names), saved in state.json. */
+  branchPrefs = $state<BranchPrefs>({ pinned: [], hidden: [] });
   /** Git flow settings; null until git flow is set up here. */
   flow = $state<ipc.FlowConfig | null>(null);
   /** Git LFS: installed version and tracked patterns (read on open and after changes). */
@@ -79,9 +84,53 @@ export class RepoTab {
   #generation = 0;
   #detailsFor: string | null = null;
 
-  constructor(id: RepoId, info: RepoInfo) {
+  constructor(id: RepoId, info: RepoInfo, branchPrefs?: BranchPrefs) {
     this.id = id;
     this.info = info;
+    if (branchPrefs) this.branchPrefs = branchPrefs;
+  }
+
+  isPinned = (ref: string) => this.branchPrefs.pinned.includes(ref);
+  isHidden = (ref: string) => this.branchPrefs.hidden.includes(ref);
+
+  togglePinned(ref: string) {
+    return this.#saveBranchPrefs({ ...this.branchPrefs, pinned: toggled(this.branchPrefs.pinned, ref) }, false);
+  }
+
+  /** Hide a branch's commits from the commit list, or show them again. */
+  toggleHidden(ref: string) {
+    return this.#saveBranchPrefs({ ...this.branchPrefs, hidden: toggled(this.branchPrefs.hidden, ref) }, true);
+  }
+
+  /** Keep pins and hidden branches pointing at the branch after a rename. */
+  renamedRef(from: string, to: string) {
+    const swap = (list: string[]) => list.map((r) => (r === from ? to : r));
+    if (this.isPinned(from) || this.isHidden(from))
+      return this.#saveBranchPrefs({ pinned: swap(this.branchPrefs.pinned), hidden: swap(this.branchPrefs.hidden) }, false);
+  }
+
+  /** Drop a deleted branch's pin and hidden mark. */
+  forgetRef(ref: string) {
+    if (this.isPinned(ref) || this.isHidden(ref))
+      return this.#saveBranchPrefs({ pinned: this.branchPrefs.pinned.filter((r) => r !== ref), hidden: this.branchPrefs.hidden.filter((r) => r !== ref) }, false);
+  }
+
+  async #saveBranchPrefs(prefs: BranchPrefs, history: boolean) {
+    const before = this.branchPrefs;
+    this.branchPrefs = prefs;
+    try {
+      await ipc.repoSaveBranchPrefs(this.id, prefs);
+    } catch (e) {
+      this.branchPrefs = before;
+      this.notice = String(e);
+      return;
+    }
+    if (history) {
+      const selected = this.selectedOid;
+      await this.loadHistory(true);
+      const index = selected ? await ipc.repoFindCommit(this.id, selected).catch(() => null) : null;
+      if (index !== null) this.selectedIndex = index;
+    }
   }
 
   get title(): string {

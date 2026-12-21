@@ -12,6 +12,13 @@ describe('buildTree', () => {
     expect(folderPaths(t)).toEqual(['feature', 'feature/ui']);
   });
 
+  it('sorts folders and items together by name when asked', () => {
+    const t = buildTree(['main', 'Feature/ui/menu', 'feature/login', 'release-10', 'release-9', 'dev', 'zeta/x'], (s) => s, false, true);
+    expect(names(t)).toEqual(['dev', 'Feature', 'feature', 'main', 'release-9', 'release-10', 'zeta']);
+    const feature = t[2];
+    expect(feature.kind === 'folder' && names(feature.children)).toEqual(['login']);
+  });
+
   it('compacts single-child folder chains', () => {
     const t = buildTree(['lib/ClangImporter/a.cpp', 'lib/ClangImporter/b.h', 'README'], (s) => s, true);
     expect(names(t)).toEqual(['lib/ClangImporter', 'README']);

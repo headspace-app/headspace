@@ -91,7 +91,11 @@ export function submoduleMenu(repo: RepoTab, s: Submodule) {
 // ---- Worktrees
 
 /** Check out a branch (or a new one) in another folder, to work on two branches at once. */
-export async function addWorktree(repo: RepoTab, branch?: string) {
+/**
+ * Add a worktree for `branch`, or with `remote` (origin/feature) for a new branch tracking it
+ * (`branch` then names the local branch already tracking it, if any).
+ */
+export async function addWorktree(repo: RepoTab, branch?: string, remote?: ipc.RemoteBranch) {
   const current = repo.info.head.detached ? null : repo.info.head.branch;
   const taken = new Set([current, ...(repo.refs?.worktrees ?? []).map((w) => w.branch)]);
   const free = branchNames(repo).filter((b) => !taken.has(b));
@@ -108,13 +112,17 @@ export async function addWorktree(repo: RepoTab, branch?: string) {
         value: branch && free.includes(branch) ? branch : NEW,
         options: [{ value: NEW, label: 'A new branch…' }, ...free.map((b) => ({ value: b, label: b }))],
       },
-      { kind: 'text', key: 'name', label: 'New branch name', mono: true, placeholder: 'Only for a new branch' },
+      { kind: 'text', key: 'name', label: 'New branch name', mono: true, placeholder: 'Only for a new branch', value: remote && !branch ? remote.name : '' },
       {
         kind: 'select',
         key: 'start',
         label: 'New branch from',
-        value: current ?? 'HEAD',
-        options: [{ value: 'HEAD', label: 'HEAD (the current commit)' }, ...branchNames(repo).map((b) => ({ value: b, label: b }))],
+        value: remote?.fullName ?? current ?? 'HEAD',
+        options: [
+          { value: 'HEAD', label: 'HEAD (the current commit)' },
+          ...(remote ? [{ value: remote.fullName, label: remote.fullName }] : []),
+          ...branchNames(repo).map((b) => ({ value: b, label: b })),
+        ],
       },
       { kind: 'text', key: 'path', label: 'Folder', mono: true, placeholder: 'Next to the repository: <repository>-<branch>' },
       { kind: 'checkbox', key: 'open', label: 'Open it in a new tab', value: true },

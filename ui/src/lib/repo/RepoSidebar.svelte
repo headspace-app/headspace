@@ -18,6 +18,7 @@
     HardDrive,
     Layers,
     Package,
+    Pin,
     Tag,
     Workflow,
   } from '@lucide/svelte';
@@ -26,7 +27,7 @@
   import type { BranchRef, RemoteBranch, Stash } from '../ipc';
   import { confirmDanger } from '../ui/confirm';
   import { popup } from '../ui/menu';
-  import { buildTree, type TreeNode } from '../tree';
+  import { buildTree, byName, type TreeNode } from '../tree';
   import * as actions from './actions';
   import * as linked from './linked';
   import type { RepoTab } from './repo.svelte';
@@ -39,12 +40,33 @@
   const q = $derived(repo.filter.trim().toLowerCase());
   const match = (name: string) => !q || name.toLowerCase().includes(q);
 
-  const branches = $derived(buildTree((repo.refs?.branches ?? []).filter((b) => match(b.name)), (b) => b.name));
+  // Pinned branches first (flat, by name), then the rest as a tree, alphabetical at every level.
+  const localRef = (b: BranchRef) => `refs/heads/${b.name}`;
+  const remoteRef = (b: RemoteBranch) => `refs/remotes/${b.fullName}`;
+  const localShown = $derived((repo.refs?.branches ?? []).filter((b) => match(b.name)));
+  const pinnedLocal = $derived(localShown.filter((b) => repo.isPinned(localRef(b))).sort((a, b) => byName(a.name, b.name)));
+  const branches = $derived(
+    buildTree(
+      localShown.filter((b) => !repo.isPinned(localRef(b))),
+      (b) => b.name,
+      false,
+      true,
+    ),
+  );
   const remotes = $derived(
-    (repo.refs?.remotes ?? []).map((r) => ({
-      ...r,
-      tree: buildTree(r.branches.filter((b) => match(b.fullName)), (b) => b.name),
-    })),
+    (repo.refs?.remotes ?? []).map((r) => {
+      const shown = r.branches.filter((b) => match(b.fullName));
+      return {
+        ...r,
+        pinned: shown.filter((b) => repo.isPinned(remoteRef(b))).sort((a, b) => byName(a.name, b.name)),
+        tree: buildTree(
+          shown.filter((b) => !repo.isPinned(remoteRef(b))),
+          (b) => b.name,
+          false,
+          true,
+        ),
+      };
+    }),
   );
   const tags = $derived((repo.refs?.tags ?? []).filter((t) => match(t.name)));
   const stashes = $derived((repo.refs?.stashes ?? []).filter((s) => match(s.message)));
@@ -82,6 +104,63 @@
       },
     ]);
   }
+
+  // ---- Dragging a branch onto another (pointer events: HTML drag and drop is taken over by
+  // the window's file drop on Windows).
+  type Drag = { src: actions.DragBranch; id: string; x0: number; y0: number; x: number; y: number; moved: boolean; over: string | null };
+  let drag = $state<Drag | null>(null);
+  /** Every branch by ref name, for finding what a drag is over. */
+  const targets = $derived(
+    new Map<string, actions.DragBranch>([
+      ...(repo.refs?.branches ?? []).map((b): [string, actions.DragBranch] => [localRef(b), { kind: 'local', branch: b }]),
+      ...(repo.refs?.remotes ?? []).flatMap((r) => r.branches.map((b): [string, actions.DragBranch] => [remoteRef(b), { kind: 'remote', branch: b }])),
+    ]),
+  );
+  let swallowClick = false;
+
+  function dragStart(e: PointerEvent, id: string, src: actions.DragBranch) {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('.more') || repo.busy) return;
+    drag = { src, id, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false, over: null };
+    window.addEventListener('pointermove', dragMove);
+    window.addEventListener('pointerup', dragEnd, { once: true });
+    window.addEventListener('keydown', dragKey);
+  }
+
+  function dragMove(e: PointerEvent) {
+    if (!drag) return;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
+    drag.moved = true;
+    const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-branch]');
+    const over = row?.dataset.branch ?? null;
+    const dst = over && over !== drag.id ? targets.get(over) : undefined;
+    drag.over = dst && actions.dropEntries(repo, drag.src, dst).length ? over : null;
+  }
+
+  function dragStop() {
+    window.removeEventListener('pointermove', dragMove);
+    window.removeEventListener('pointerup', dragEnd);
+    window.removeEventListener('keydown', dragKey);
+    drag = null;
+  }
+
+  function dragEnd(e: PointerEvent) {
+    const d = drag;
+    dragStop();
+    if (!d?.moved) return;
+    // The click that ends a drag shouldn't also select the branch under the pointer.
+    swallowClick = true;
+    setTimeout(() => (swallowClick = false));
+    const dst = d.over && targets.get(d.over);
+    if (dst) void popup(actions.dropEntries(repo, d.src, dst), { x: e.clientX, y: e.clientY });
+  }
+
+  function dragKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') dragStop();
+  }
+
+  $effect(() => dragStop);
 
   function counts(b: BranchRef): string {
     const parts = [];
@@ -128,6 +207,54 @@
   </button>
 {/snippet}
 
+<!-- A branch: the item plus a ⋯ button on hover that opens the same menu as a right-click. -->
+{#snippet branchRow(depth: number, label: string, oid: string, ref: string, opts: { current?: boolean; hint?: string; title: string; menu: (at?: { x: number; y: number }) => void; ondblclick: () => void; drag: actions.DragBranch })}
+  {@const hidden = repo.isHidden(ref)}
+  <div
+    class="row"
+    class:dim={hidden}
+    class:drop={drag?.over === ref}
+    class:dragged={drag?.moved && drag.id === ref}
+    data-branch={ref}
+    role="presentation"
+    onpointerdown={(e) => dragStart(e, ref, opts.drag)}
+    onclickcapture={(e) => swallowClick && (e.stopPropagation(), e.preventDefault())}
+  >
+    {@render item(depth, repo.isPinned(ref) ? Pin : GitBranch, label, oid, {
+      current: opts.current,
+      hint: [opts.hint, hidden ? 'hidden' : ''].filter(Boolean).join(' · '),
+      title: hidden ? `${opts.title} (hidden in the commit list)` : opts.title,
+      // A hidden branch's commit may not be in the list: show it on its own then.
+      onclick: async () => {
+        if (!(await repo.selectOid(oid))) await repo.showCommit(oid);
+      },
+      oncontext: () => opts.menu(),
+      ondblclick: opts.ondblclick,
+    })}
+    <button class="more" title="Actions" onclick={(e) => menuAt(e, (at) => opts.menu(at))}><Ellipsis size={14} strokeWidth={1.7} /></button>
+  </div>
+{/snippet}
+
+{#snippet localBranch(b: BranchRef, label: string, depth: number)}
+  {@render branchRow(depth, label, b.oid, localRef(b), {
+    current: b.isHead,
+    hint: counts(b) || (b.upstreamGone ? 'gone' : ''),
+    title: b.upstream ? `${b.name} → ${b.upstream}` : b.name,
+    menu: (at) => actions.branchMenu(repo, b, at),
+    ondblclick: () => !b.isHead && void actions.checkout(repo, b.name),
+    drag: { kind: 'local', branch: b },
+  })}
+{/snippet}
+
+{#snippet remoteBranch(b: RemoteBranch, label: string, depth: number)}
+  {@render branchRow(depth, label, b.oid, remoteRef(b), {
+    title: b.fullName,
+    menu: (at) => actions.remoteBranchMenu(repo, b, at),
+    ondblclick: () => void actions.checkoutRemote(repo, b),
+    drag: { kind: 'remote', branch: b },
+  })}
+{/snippet}
+
 {#snippet folder(key: string, name: string, depth: number)}
   <button class="item" style:padding-left="{8 + depth * 14}px" onclick={() => toggle(closedFolders, key)}>
     {#if folderOpen(key)}<FolderOpen size={14} strokeWidth={1.7} />{:else}<Folder size={14} strokeWidth={1.7} />{/if}
@@ -142,13 +269,7 @@
       {@render folder(`b:${n.path}`, n.name, depth)}
       {#if folderOpen(`b:${n.path}`)}{@render branchNodes(n.children, depth + 1)}{/if}
     {:else}
-      {@render item(depth, GitBranch, n.name, n.item.oid, {
-        current: n.item.isHead,
-        hint: counts(n.item) || (n.item.upstreamGone ? 'gone' : ''),
-        title: n.item.upstream ? `${n.item.name} → ${n.item.upstream}` : n.item.name,
-        oncontext: () => actions.branchMenu(repo, n.item),
-        ondblclick: () => !n.item.isHead && void actions.checkout(repo, n.item.name),
-      })}
+      {@render localBranch(n.item, n.name, depth)}
     {/if}
   {/each}
 {/snippet}
@@ -159,16 +280,18 @@
       {@render folder(`r:${remote}/${n.path}`, n.name, depth)}
       {#if folderOpen(`r:${remote}/${n.path}`)}{@render remoteNodes(remote, n.children, depth + 1)}{/if}
     {:else}
-      {@render item(depth, GitBranch, n.name, n.item.oid, {
-        title: n.item.fullName,
-        oncontext: () => actions.remoteBranchMenu(repo, n.item),
-        ondblclick: () => void actions.checkoutRemote(repo, n.item),
-      })}
+      {@render remoteBranch(n.item, n.name, depth)}
     {/if}
   {/each}
 {/snippet}
 
-<div class="repo-sidebar">
+{#if drag?.moved}
+  <div class="drag-label" style:left="{drag.x + 12}px" style:top="{drag.y + 10}px">
+    <GitBranch size={13} strokeWidth={1.7} />{drag.src.kind === 'local' ? drag.src.branch.name : drag.src.branch.fullName}
+  </div>
+{/if}
+
+<div class="repo-sidebar" class:dragging={drag?.moved}>
   {#snippet workingBody()}
     <button class="item" class:selected={repo.view === 'changes'} onclick={() => (repo.view = 'changes')}>
       <FileDiff size={14} strokeWidth={1.7} />
@@ -181,7 +304,8 @@
   {#if repo.error}<p class="error">{repo.error}</p>{/if}
 
   {#snippet branchBody()}
-    {#if branches.length}{@render branchNodes(branches, 0)}{:else}<div class="none">{q ? 'No matches' : 'No branches yet'}</div>{/if}
+    {#each pinnedLocal as b (b.name)}{@render localBranch(b, b.name, 0)}{/each}
+    {#if branches.length || pinnedLocal.length}{@render branchNodes(branches, 0)}{:else}<div class="none">{q ? 'No matches' : 'No branches yet'}</div>{/if}
   {/snippet}
   {#snippet newBranch()}
     <button class="head-action" title={repo.flow ? 'Git Flow' : 'Set Up Git Flow'} disabled={repo.busy || repo.info.head.unborn} onclick={(e) => menuAt(e, (at) => linked.flowMenu(repo, at))}
@@ -211,7 +335,8 @@
         <span class="chev">{#if folderOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}</span>
       </button>
       {#if folderOpen(key)}
-        {#if r.tree.length}{@render remoteNodes(r.name, r.tree, 1)}{:else}<div class="none nested">{q ? 'No matches' : 'No branches — fetch or push one'}</div>{/if}
+        {#each r.pinned as b (b.fullName)}{@render remoteBranch(b, b.name, 1)}{/each}
+        {#if r.tree.length || r.pinned.length}{@render remoteNodes(r.name, r.tree, 1)}{:else}<div class="none nested">{q ? 'No matches' : 'No branches — fetch or push one'}</div>{/if}
       {/if}
     {:else}
       {@render item(0, CirclePlus, 'Add Remote…', null, { onclick: () => void actions.addRemote(repo) })}
@@ -372,6 +497,68 @@
   }
   .item:hover {
     background: var(--bg-hover);
+  }
+  .row {
+    position: relative;
+    border-radius: 6px;
+  }
+  .row.dragged {
+    opacity: 0.5;
+  }
+  .row.drop {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .dragging,
+  .dragging :global(*) {
+    cursor: grabbing !important;
+  }
+  .dragging .row:hover .more {
+    display: none;
+  }
+  .drag-label {
+    position: fixed;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    color: var(--fg);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .row.dim .label,
+  .row.dim .item :global(svg) {
+    opacity: 0.5;
+  }
+  .more {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    display: none;
+    padding: 3px;
+    color: var(--fg-muted);
+    background: var(--bg-hover);
+    border: none;
+    border-radius: 5px;
+    transform: translateY(-50%);
+  }
+  .more:hover {
+    color: var(--fg);
+    background: var(--bg-active);
+  }
+  /* The ⋯ button takes the place of the counts and check mark while hovered. */
+  .row:hover .more {
+    display: flex;
+  }
+  .row:hover .hint,
+  .row:hover .item :global(.check) {
+    visibility: hidden;
   }
   .item.selected {
     background: var(--bg-active);

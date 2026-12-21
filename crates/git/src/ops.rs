@@ -244,6 +244,43 @@ impl Git {
     }
 
     /// Delete a local branch; without `force` git refuses unmerged branches.
+    /// Move `branch` forward to `onto` (a remote branch, usually its upstream), only if that
+    /// is a fast-forward. The checked-out branch is fast-forwarded with `merge --ff-only`
+    /// (which updates the files); any other branch just has its ref moved, without a checkout.
+    pub fn fast_forward_branch(&self, dir: &Path, branch: &str, onto: &str) -> Result<()> {
+        let branch = arg(branch, "branch")?;
+        let onto = arg(onto, "revision")?;
+        let current = self
+            .run(dir, &["symbolic-ref", "--quiet", "--short", "HEAD"], None)
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        if current == branch {
+            return self.run(dir, &["merge", "--ff-only", onto], None).map(drop);
+        }
+        let base = self.run(dir, &["merge-base", branch, onto], None)?;
+        let tip = self.run(dir, &["rev-parse", &format!("refs/heads/{branch}")], None)?;
+        if base.trim() != tip.trim() {
+            return Err(Error::Cli(format!(
+                "“{branch}” has commits that “{onto}” doesn't have, so it can't be fast-forwarded. Check it out and pull or merge instead."
+            )));
+        }
+        let target = self.run(dir, &["rev-parse", &format!("{onto}^{{commit}}")], None)?;
+        // Moves the ref only if it still points at `tip` (nothing changed it meanwhile).
+        self.run(
+            dir,
+            &[
+                "update-ref",
+                "-m",
+                &format!("fast-forward to {onto}"),
+                &format!("refs/heads/{branch}"),
+                target.trim(),
+                tip.trim(),
+            ],
+            None,
+        )
+        .map(drop)
+    }
+
     pub fn delete_branch(&self, dir: &Path, name: &str, force: bool) -> Result<()> {
         let flag = if force { "-D" } else { "-d" };
         self.run(dir, &["branch", flag, arg(name, "branch")?], None)

@@ -17,7 +17,7 @@ pub use settings::{
     AppearanceSettings, GeneralSettings, GitSettings, LoadedSettings, SETTINGS_SCHEMA_VERSION,
     Settings, Theme,
 };
-pub use state::{AppState, Folder, Library, LibraryRepo, MAX_RECENT, STATE_VERSION};
+pub use state::{AppState, BranchPrefs, Folder, Library, LibraryRepo, MAX_RECENT, STATE_VERSION};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {

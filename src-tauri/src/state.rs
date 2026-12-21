@@ -1,6 +1,6 @@
 //! Remembered state: recent repositories and the tabs to reopen (`state.json`).
 
-use headspace_config::{AppState, Library, Paths};
+use headspace_config::{AppState, BranchPrefs, Library, Paths};
 use parking_lot::Mutex;
 use tauri::State;
 
@@ -34,6 +34,22 @@ impl StateStore {
                 .map_err(|e| CommandError::Other(e.to_string()))?;
         }
         Ok(state.clone())
+    }
+
+    pub fn branch_prefs(&self, path: &str) -> BranchPrefs {
+        self.state
+            .lock()
+            .branches
+            .get(path)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn save_branch_prefs(&self, path: &str, prefs: BranchPrefs) -> CmdResult<()> {
+        self.update(|s| {
+            s.branches.insert(path.to_owned(), prefs);
+        })
+        .map(drop)
     }
 
     pub fn touch_recent(&self, path: &str) {

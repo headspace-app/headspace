@@ -6,6 +6,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ## [Unreleased]
 
+### Branches
+
+- Branches in the sidebar are in alphabetical order, folders and branches together.
+- Hovering a branch shows a ⋯ button with its actions. Local branches: check out (also in a new worktree), fast-forward to the upstream, pull, push, create a pull request, new branch or tag, rename, pin, hide, copy the name, delete. Remote branches have the same set, adapted (pull into the current branch, delete on the remote).
+- Pin branches to keep them at the top of their list.
+- Hide a branch from the commit list: commits only it reaches leave the list until you show it again.
+- Fast-forward a branch to its upstream without checking it out.
+- Drag a branch onto another: onto the current branch to merge or rebase, onto another local branch to fast-forward it, onto a remote branch to push.
+
 ## [0.1.0] - 2026-12-21
 
 The first release of Headspace, a desktop Git client for macOS, Windows and Linux.

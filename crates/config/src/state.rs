@@ -23,6 +23,33 @@ pub struct AppState {
     pub active_tab: Option<usize>,
     /// The Repository Manager's repositories, in user folders.
     pub library: Library,
+    /// Pinned and hidden branches, by repository path.
+    pub branches: std::collections::BTreeMap<String, BranchPrefs>,
+}
+
+/// One repository's branch choices. Branches are full ref names (`refs/heads/main`,
+/// `refs/remotes/origin/main`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BranchPrefs {
+    /// Shown at the top of their list.
+    pub pinned: Vec<String>,
+    /// Left out of the commit list.
+    pub hidden: Vec<String>,
+}
+
+impl BranchPrefs {
+    fn normalized(mut self) -> Self {
+        for list in [&mut self.pinned, &mut self.hidden] {
+            let mut seen = std::collections::HashSet::new();
+            list.retain(|r| r.starts_with("refs/") && seen.insert(r.clone()));
+        }
+        self
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pinned.is_empty() && self.hidden.is_empty()
+    }
 }
 
 /// Repositories the user keeps in the Repository Manager, grouped in folders (nested).
@@ -96,6 +123,7 @@ impl Default for AppState {
             open_tabs: Vec::new(),
             active_tab: None,
             library: Library::default(),
+            branches: Default::default(),
         }
     }
 }
@@ -127,6 +155,11 @@ impl AppState {
             self.active_tab = None;
         }
         self.library = std::mem::take(&mut self.library).normalized();
+        self.branches = std::mem::take(&mut self.branches)
+            .into_iter()
+            .map(|(path, p)| (path, p.normalized()))
+            .filter(|(path, p)| !path.is_empty() && !p.is_empty())
+            .collect();
         self.version = STATE_VERSION;
         self
     }
@@ -222,5 +255,22 @@ mod tests {
         }
         .normalized();
         assert_eq!(s.active_tab, None);
+    }
+
+    #[test]
+    fn branch_prefs_drop_duplicates_and_empty_entries() {
+        let mut s = AppState::default();
+        s.branches.insert(
+            "/repo".into(),
+            BranchPrefs {
+                pinned: vec!["refs/heads/main".into(), "refs/heads/main".into(), "main".into()],
+                hidden: vec!["refs/remotes/origin/old".into()],
+            },
+        );
+        s.branches.insert("/empty".into(), BranchPrefs::default());
+        let s = s.normalized();
+        assert_eq!(s.branches.len(), 1);
+        assert_eq!(s.branches["/repo"].pinned, ["refs/heads/main"]);
+        assert_eq!(s.branches["/repo"].hidden, ["refs/remotes/origin/old"]);
     }
 }

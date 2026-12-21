@@ -2,7 +2,7 @@
 // out, and open pages on GitHub.
 import { accounts } from '../accounts/accounts.svelte';
 import * as ipc from '../ipc';
-import type { HostedRemote, PullSummary } from '../ipc';
+import type { HostedRemote, PullSummary, RemoteBranch } from '../ipc';
 import type { RepoTab } from '../repo/repo.svelte';
 import { confirmAction } from '../ui/confirm';
 import { form } from '../ui/form.svelte';
@@ -48,6 +48,22 @@ export async function createPullRequest(repo: RepoTab, branch = repo.info.head.d
   } else if (local.ahead > 0 && !(await confirmAction(`“${branch}” has ${local.ahead} commit(s) not pushed yet. The pull request will not include them until you push. Continue?`, 'Continue'))) {
     return;
   }
+  await pullRequestForm(repo, { name: branch, upstream: local.upstream, oid: local.oid, upToDate: local.ahead + local.behind === 0 });
+}
+
+/** Create a pull request from a remote branch (`origin/feature`), as it is on the remote. */
+export async function createPullRequestFrom(repo: RepoTab, rb: RemoteBranch) {
+  if (!githubRemotes(repo).length) {
+    repo.notice = 'This repository has no GitHub remote to create a pull request on.';
+    return;
+  }
+  await pullRequestForm(repo, { name: rb.name, upstream: rb.fullName, oid: rb.oid, upToDate: true });
+}
+
+/** The Create Pull Request dialog for a branch on the remote (`upstream`, e.g. origin/feature). */
+async function pullRequestForm(repo: RepoTab, from: { name: string; upstream: string; oid: string; upToDate: boolean }) {
+  const remotes = githubRemotes(repo);
+  const branch = from.name;
 
   // Into: every branch of every GitHub remote, the main repository's default branch first.
   const target0 = remotes.find((r) => r.remote === 'upstream') ?? remotes[0];
@@ -63,14 +79,14 @@ export async function createPullRequest(repo: RepoTab, branch = repo.info.head.d
     repo.notice = 'No remote branches to merge into. Fetch first.';
     return;
   }
-  const tip = await ipc.repoCommit(repo.id, local.oid).catch(() => null);
+  const tip = await ipc.repoCommit(repo.id, from.oid).catch(() => null);
   const v = await form({
     title: 'Create Pull Request',
     ok: 'Create Pull Request',
     fields: [
-      { kind: 'info', key: 'from', label: 'From', value: local.upstream },
+      { kind: 'info', key: 'from', label: 'From', value: from.upstream },
       { kind: 'select', key: 'into', label: 'Into', value: initial, options },
-      { kind: 'text', key: 'title', label: 'Title', value: local.ahead + local.behind === 0 && tip ? tip.summary : humanize(branch), required: true },
+      { kind: 'text', key: 'title', label: 'Title', value: from.upToDate && tip ? tip.summary : humanize(branch), required: true },
       { kind: 'textarea', key: 'body', label: 'Description', value: tip?.body ?? '', placeholder: 'What changes, and why' },
       { kind: 'checkbox', key: 'draft', label: 'Create as draft', value: false },
     ],
@@ -78,9 +94,9 @@ export async function createPullRequest(repo: RepoTab, branch = repo.info.head.d
   if (!v) return;
   const [remoteName, baseBranch] = String(v.into).split('\n');
   const target = remotes.find((r) => r.remote === remoteName)!;
-  const head = pullHead(local.upstream, remotes, target);
+  const head = pullHead(from.upstream, remotes, target);
   if (!head) {
-    repo.notice = `“${branch}” tracks ${local.upstream}, which is not a branch on GitHub.`;
+    repo.notice = `${from.upstream} is not a branch on GitHub.`;
     return;
   }
   if (!needAccount(target)) return;

@@ -463,3 +463,32 @@ fn checks_out_pull_requests() {
     let (bad, _) = quiet(|p| g.checkout_pull(&r.b, "origin", 9, None, "-x", p));
     assert!(bad.is_err());
 }
+
+#[test]
+fn fast_forward_a_branch_without_checking_it_out() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    git(d, &["branch", "behind"]);
+    commit(d, "x.txt", "x\n", "ahead");
+    let tip = git(d, &["rev-parse", "main"]);
+
+    // Not checked out: only the ref moves.
+    g.fast_forward_branch(d, "behind", "main").unwrap();
+    assert_eq!(git(d, &["rev-parse", "behind"]), tip);
+    assert_eq!(git(d, &["symbolic-ref", "--short", "HEAD"]).trim(), "main");
+
+    // Diverged: refused, nothing moves.
+    git(d, &["switch", "-qc", "side", "HEAD~1"]);
+    commit(d, "y.txt", "y\n", "side");
+    git(d, &["switch", "-q", "main"]);
+    let side = git(d, &["rev-parse", "side"]);
+    assert!(g.fast_forward_branch(d, "side", "main").is_err());
+    assert_eq!(git(d, &["rev-parse", "side"]), side);
+
+    // Checked out: a real fast-forward merge that updates the files.
+    git(d, &["switch", "-qc", "old", "HEAD~1"]);
+    g.fast_forward_branch(d, "old", "main").unwrap();
+    assert_eq!(git(d, &["rev-parse", "old"]), tip);
+    assert!(d.join("x.txt").exists());
+}

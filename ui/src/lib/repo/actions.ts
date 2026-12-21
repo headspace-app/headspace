@@ -6,7 +6,7 @@ import type { BranchRef, MergeMode, PullMode, RemoteBranch, RemoteRefs } from '.
 import { confirmAction, confirmDanger } from '../ui/confirm';
 import { form, type Field } from '../ui/form.svelte';
 import { popup, type MenuEntry } from '../ui/menu';
-import { createPullRequest, githubRemotes, openOnGitHub } from '../pulls/actions';
+import { createPullRequest, createPullRequestFrom, githubRemotes, openOnGitHub } from '../pulls/actions';
 import { cherryPick, interactiveRebase, reset, revert, type CommitRef } from './history';
 import { addWorktree, flowBranchEntries } from './linked';
 import { blockedByLocalChanges, refNameProblem, splitRemoteBranch } from './refs';
@@ -57,11 +57,11 @@ export function fetchRemote(repo: RepoTab, remote: string | null, prune = true, 
   return repo.network(`Fetching ${remote ?? 'all remotes'}…`, (p) => ipc.repoFetch(repo.id, remote, prune, tags, p));
 }
 
-export async function pullDialog(repo: RepoTab) {
+export async function pullDialog(repo: RepoTab, preset?: string) {
   const branch = needBranch(repo, 'pull into');
   if (!branch || !needRemote(repo)) return;
   const options = allRemoteBranches(repo);
-  const upstream = repo.info.head.upstream;
+  const upstream = preset ?? repo.info.head.upstream;
   const fallback = `${remotes(repo)[0].name}/${branch}`;
   const from = upstream ?? (options.includes(fallback) ? fallback : (options[0] ?? ''));
   if (!from) {
@@ -93,14 +93,15 @@ export async function pullDialog(repo: RepoTab) {
   await repo.network(`Pulling ${v.from}…`, (p) => ipc.repoPull(repo.id, source, v.mode as PullMode, Boolean(v.autostash), p));
 }
 
-export async function pushDialog(repo: RepoTab, name = current(repo)) {
+/** Push `name`; `to` presets the remote branch (e.g. a branch dropped onto origin/x). */
+export async function pushDialog(repo: RepoTab, name = current(repo), to?: { remote: string; branch: string }) {
   if (!name || repo.info.head.unborn) {
     repo.notice = 'Check out a branch with commits to push.';
     return;
   }
   if (!needRemote(repo)) return;
   const b = repo.refs?.branches.find((x) => x.name === name);
-  const up = b?.upstream ? splitRemoteBranch(b.upstream, remotes(repo)) : null;
+  const up = to ?? (b?.upstream ? splitRemoteBranch(b.upstream, remotes(repo)) : null);
   const v = await form({
     title: 'Push',
     ok: 'Push',
@@ -114,7 +115,7 @@ export async function pushDialog(repo: RepoTab, name = current(repo)) {
         options: remotes(repo).map((r) => ({ value: r.name, label: r.url ? `${r.name} — ${r.url}` : r.name })),
       },
       { kind: 'text', key: 'remoteBranch', label: 'As branch', value: up?.branch ?? name, required: true, mono: true },
-      { kind: 'checkbox', key: 'setUpstream', label: 'Track the remote branch', value: !b?.upstream },
+      { kind: 'checkbox', key: 'setUpstream', label: 'Track the remote branch', value: !b?.upstream || (!!to && b.upstream !== `${to.remote}/${to.branch}`) },
       { kind: 'checkbox', key: 'tags', label: 'Push tags on these commits', value: false },
       {
         kind: 'checkbox',
@@ -231,7 +232,9 @@ export async function renameBranch(repo: RepoTab, name: string) {
     fields: [{ kind: 'text', key: 'name', label: 'New name', value: name, required: true, mono: true }],
     validate: nameCheck('name'),
   });
-  if (v && String(v.name).trim() !== name) await repo.run(() => ipc.repoRenameBranch(repo.id, name, String(v.name)), true);
+  const to = String(v?.name ?? '').trim();
+  if (!v || to === name) return;
+  if (await repo.run(() => ipc.repoRenameBranch(repo.id, name, to), true)) await repo.renamedRef(`refs/heads/${name}`, `refs/heads/${to}`);
 }
 
 export async function deleteBranch(repo: RepoTab, b: BranchRef) {
@@ -259,6 +262,7 @@ export async function deleteBranch(repo: RepoTab, b: BranchRef) {
     );
     if (!force || !(await repo.run(() => ipc.repoDeleteBranch(repo.id, b.name, true), true))) return;
   }
+  await repo.forgetRef(`refs/heads/${b.name}`);
   if (v.remote && up) {
     await repo.network(`Deleting ${b.upstream}…`, (p) => ipc.repoPushRefs(repo.id, up.remote, [`refs/heads/${up.branch}`], true, p));
   }
@@ -269,7 +273,13 @@ export async function deleteRemoteBranch(repo: RepoTab, rb: RemoteBranch) {
   if (!s) return;
   if (!(await confirmDanger(`Delete the branch “${s.branch}” on ${s.remote}? Everyone using that remote loses it.`, 'Delete')))
     return;
-  await repo.network(`Deleting ${rb.fullName}…`, (p) => ipc.repoPushRefs(repo.id, s.remote, [`refs/heads/${s.branch}`], true, p));
+  const ok = await repo.network(`Deleting ${rb.fullName}…`, (p) => ipc.repoPushRefs(repo.id, s.remote, [`refs/heads/${s.branch}`], true, p));
+  if (ok) await repo.forgetRef(`refs/remotes/${rb.fullName}`);
+}
+
+/** Fast-forward a local branch to a remote branch (its upstream, usually), checked out or not. */
+export async function fastForward(repo: RepoTab, branch: string, onto: string) {
+  await repo.run(() => ipc.repoFastForwardBranch(repo.id, branch, onto), true);
 }
 
 export async function setUpstream(repo: RepoTab, b: BranchRef) {
@@ -447,44 +457,135 @@ function integrate(repo: RepoTab, rev: string, label: string, isCurrent: boolean
   ];
 }
 
-export function branchMenu(repo: RepoTab, b: BranchRef) {
-  const idle = !repo.busy;
-  void popup([
-    { label: `Check Out “${b.name}”`, enabled: idle && !b.isHead, action: () => void checkout(repo, b.name) },
-    { label: 'Show in Commits', action: () => void repo.selectOid(b.oid) },
-    ...integrate(repo, b.name, b.name, b.isHead),
-    'separator',
-    ...(b.isHead ? [{ label: 'Pull…', enabled: idle, action: () => void pullDialog(repo) }] : []),
-    { label: `Push “${b.name}”…`, enabled: idle, action: () => void pushDialog(repo, b.name) },
-    { label: 'Set Upstream…', enabled: idle, action: () => void setUpstream(repo, b) },
-    ...(githubRemotes(repo).length ? [{ label: 'Create Pull Request…', enabled: idle, action: () => void createPullRequest(repo, b.name) }] : []),
-    'separator',
-    ...flowBranchEntries(repo, b),
-    { label: `New Branch from “${b.name}”…`, enabled: idle, action: () => void newBranch(repo, { rev: b.name, label: b.name }) },
-    ...(!b.isHead && !repo.refs?.worktrees.some((w) => w.branch === b.name)
-      ? [{ label: `Check Out “${b.name}” in New Worktree…`, enabled: idle, action: () => void addWorktree(repo, b.name) }]
-      : []),
-    { label: `New Tag at “${b.name}”…`, enabled: idle, action: () => void newTag(repo, b.oid, b.name) },
-    { label: 'Rename…', enabled: idle, action: () => void renameBranch(repo, b.name) },
-    { label: 'Delete…', enabled: idle && !b.isHead, action: () => void deleteBranch(repo, b) },
-    'separator',
-    { label: 'Copy Branch Name', action: () => void writeText(b.name) },
-  ]);
+/** Pin and hide-in-graph entries, shared by local and remote branches. */
+function viewEntries(repo: RepoTab, ref: string): MenuEntry[] {
+  return [
+    { label: repo.isPinned(ref) ? 'Unpin' : 'Pin to Top', action: () => void repo.togglePinned(ref) },
+    { label: repo.isHidden(ref) ? 'Show in Graph' : 'Hide in Graph', action: () => void repo.toggleHidden(ref) },
+  ];
 }
 
-export function remoteBranchMenu(repo: RepoTab, rb: RemoteBranch) {
+/** The GitHub remote a pull request from `remote` would go to (`origin` usually). */
+function pullRequestLabel(repo: RepoTab, remote?: string) {
+  const gh = githubRemotes(repo);
+  const on = gh.find((r) => r.remote === remote) ?? gh[0];
+  return on ? `Create Pull Request on “${on.remote}”…` : null;
+}
+
+/** A local branch's menu: right-click, or the ⋯ button shown on hover (`at`). */
+export function branchMenu(repo: RepoTab, b: BranchRef, at?: { x: number; y: number }) {
   const idle = !repo.busy;
-  void popup([
-    { label: `Check Out “${rb.fullName}”…`, enabled: idle, action: () => void checkoutRemote(repo, rb) },
-    { label: 'Show in Commits', action: () => void repo.selectOid(rb.oid) },
-    ...integrate(repo, rb.fullName, rb.fullName, false),
-    'separator',
-    { label: `New Branch from “${rb.fullName}”…`, enabled: idle, action: () => void newBranch(repo, { rev: rb.fullName, label: rb.fullName }) },
-    { label: `New Tag at “${rb.fullName}”…`, enabled: idle, action: () => void newTag(repo, rb.oid, rb.fullName) },
-    { label: 'Delete on Remote…', enabled: idle, action: () => void deleteRemoteBranch(repo, rb) },
-    'separator',
-    { label: 'Copy Branch Name', action: () => void writeText(rb.fullName) },
-  ]);
+  const upstream = b.upstream && !b.upstreamGone ? b.upstream : null;
+  const inWorktree = repo.refs?.worktrees.some((w) => w.branch === b.name);
+  const pr = pullRequestLabel(repo, upstream ? splitRemoteBranch(upstream, remotes(repo))?.remote : undefined);
+  void popup(
+    [
+      { label: `Check Out “${b.name}”`, enabled: idle && !b.isHead, action: () => void checkout(repo, b.name) },
+      ...(!b.isHead && !inWorktree ? [{ label: `Check Out “${b.name}” in New Worktree…`, enabled: idle, action: () => void addWorktree(repo, b.name) }] : []),
+      { label: 'Show in Commits', action: () => void repo.selectOid(b.oid) },
+      'separator',
+      ...(upstream
+        ? [
+            {
+              label: `Fast-Forward to “${upstream}”`,
+              enabled: idle && b.behind > 0 && b.ahead === 0,
+              action: () => void fastForward(repo, b.name, upstream),
+            },
+            ...(b.isHead ? [{ label: `Pull “${upstream}”…`, enabled: idle, action: () => void pullDialog(repo, upstream) }] : []),
+          ]
+        : b.isHead
+          ? [{ label: 'Pull…', enabled: idle, action: () => void pullDialog(repo) }]
+          : []),
+      { label: `Push “${b.name}”…`, enabled: idle, action: () => void pushDialog(repo, b.name) },
+      { label: 'Set Upstream…', enabled: idle, action: () => void setUpstream(repo, b) },
+      ...(pr ? [{ label: pr, enabled: idle, action: () => void createPullRequest(repo, b.name) }] : []),
+      ...integrate(repo, b.name, b.name, b.isHead),
+      'separator',
+      ...flowBranchEntries(repo, b),
+      { label: `New Branch from “${b.name}”…`, enabled: idle, action: () => void newBranch(repo, { rev: b.name, label: b.name }) },
+      { label: `New Tag at “${b.name}”…`, enabled: idle, action: () => void newTag(repo, b.oid, b.name) },
+      { label: 'Rename…', enabled: idle, action: () => void renameBranch(repo, b.name) },
+      'separator',
+      ...viewEntries(repo, `refs/heads/${b.name}`),
+      { label: 'Copy Branch Name', action: () => void writeText(b.name) },
+      'separator',
+      { label: 'Delete…', enabled: idle && !b.isHead, action: () => void deleteBranch(repo, b) },
+    ],
+    at,
+  );
+}
+
+/** A remote branch's menu (origin/main): right-click, or the ⋯ button shown on hover. */
+export function remoteBranchMenu(repo: RepoTab, rb: RemoteBranch, at?: { x: number; y: number }) {
+  const idle = !repo.busy;
+  const cur = current(repo);
+  const tracking = repo.refs?.branches.find((b) => b.upstream === rb.fullName);
+  const remote = splitRemoteBranch(rb.fullName, remotes(repo))?.remote;
+  const pr = pullRequestLabel(repo, remote);
+  const busyElsewhere = tracking && (tracking.isHead || repo.refs?.worktrees.some((w) => w.branch === tracking.name));
+  void popup(
+    [
+      { label: `Check Out “${rb.fullName}”…`, enabled: idle, action: () => void checkoutRemote(repo, rb) },
+      ...(!busyElsewhere ? [{ label: `Check Out “${rb.fullName}” in New Worktree…`, enabled: idle, action: () => void addWorktree(repo, tracking?.name, rb) }] : []),
+      { label: 'Show in Commits', action: () => void repo.selectOid(rb.oid) },
+      'separator',
+      ...(tracking
+        ? [
+            {
+              label: `Fast-Forward “${tracking.name}” to “${rb.fullName}”`,
+              enabled: idle && tracking.behind > 0 && tracking.ahead === 0,
+              action: () => void fastForward(repo, tracking.name, rb.fullName),
+            },
+          ]
+        : []),
+      ...(cur ? [{ label: `Pull “${rb.fullName}” into “${cur}”…`, enabled: idle && !repo.operation, action: () => void pullDialog(repo, rb.fullName) }] : []),
+      ...(pr ? [{ label: pr, enabled: idle, action: () => void createPullRequestFrom(repo, rb) }] : []),
+      ...integrate(repo, rb.fullName, rb.fullName, false),
+      'separator',
+      { label: `New Branch from “${rb.fullName}”…`, enabled: idle, action: () => void newBranch(repo, { rev: rb.fullName, label: rb.fullName }) },
+      { label: `New Tag at “${rb.fullName}”…`, enabled: idle, action: () => void newTag(repo, rb.oid, rb.fullName) },
+      'separator',
+      ...viewEntries(repo, `refs/remotes/${rb.fullName}`),
+      { label: 'Copy Branch Name', action: () => void writeText(rb.fullName) },
+      'separator',
+      { label: `Delete “${rb.fullName}”…`, enabled: idle, action: () => void deleteRemoteBranch(repo, rb) },
+    ],
+    at,
+  );
+}
+
+/** A branch being dragged, or the one it's dropped on. */
+export type DragBranch = { kind: 'local'; branch: BranchRef } | { kind: 'remote'; branch: RemoteBranch };
+
+const dragName = (d: DragBranch) => (d.kind === 'local' ? d.branch.name : d.branch.fullName);
+
+/** What dropping one branch onto another can do; empty when nothing fits. */
+export function dropEntries(repo: RepoTab, src: DragBranch, dst: DragBranch): MenuEntry[] {
+  const s = dragName(src);
+  const d = dragName(dst);
+  const idle = !repo.busy && !repo.operation;
+  const out: MenuEntry[] = [];
+  if (dst.kind === 'local' && dst.branch.isHead) {
+    out.push(
+      { label: `Merge “${s}” into “${d}”…`, enabled: idle, action: () => void merge(repo, s, s) },
+      { label: `Rebase “${d}” onto “${s}”…`, enabled: idle, action: () => void rebase(repo, s, s) },
+    );
+  } else if (src.kind === 'local' && src.branch.isHead) {
+    out.push(
+      { label: `Rebase “${s}” onto “${d}”…`, enabled: idle, action: () => void rebase(repo, d, d) },
+      { label: `Merge “${d}” into “${s}”…`, enabled: idle, action: () => void merge(repo, d, d) },
+    );
+  }
+  if (dst.kind === 'local' && !dst.branch.isHead) {
+    const name = dst.branch.name;
+    out.push({ label: `Fast-Forward “${d}” to “${s}”`, enabled: idle, action: () => void fastForward(repo, name, s) });
+  }
+  if (src.kind === 'local' && dst.kind === 'remote') {
+    const to = splitRemoteBranch(dst.branch.fullName, remotes(repo));
+    const name = src.branch.name;
+    if (to) out.push({ label: `Push “${s}” to “${d}”…`, enabled: !repo.busy, action: () => void pushDialog(repo, name, to) });
+  }
+  return out;
 }
 
 export function tagMenu(repo: RepoTab, name: string, oid: string) {
