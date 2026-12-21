@@ -1,14 +1,15 @@
 name: Release
 
 # Pushing a version tag (v0.2.0) builds Headspace for macOS (Apple Silicon and Intel), Windows
-# and Linux and puts the installers, the signed update files and latest.json on a draft
-# GitHub Release. Review the draft and publish it: installed copies then see the update.
-# See RELEASING.md.
+# and Linux. When every build has succeeded, one draft GitHub Release is created with all the
+# files: installers, signed update files, latest.json and SHA256SUMS, and a description made
+# of the version's CHANGELOG.md section and a table of the files. Review the draft and publish
+# it: installed copies then see the update.
 #
 # Secrets: TAURI_SIGNING_PRIVATE_KEY (required: ~/.tauri/headspace-updater.key). Optional,
 # for a Developer ID signed and notarized macOS app: APPLE_CERTIFICATE (base64 .p12),
 # APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD (app-specific
-# password), APPLE_TEAM_ID. Without them the app is ad-hoc signed, as before.
+# password), APPLE_TEAM_ID. Without them the app is ad-hoc signed.
 
 on:
   push:
@@ -22,54 +23,48 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  draft:
+  # Fail in seconds, before the builds, if the tag or the changelog isn't right.
+  check:
     runs-on: ubuntu-latest
-    outputs:
-      release_id: ${{ steps.release.outputs.result }}
     steps:
       - uses: actions/checkout@v6
-      - name: Check the tag matches the app version
+      - name: The tag matches the app version
         run: |
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME doesn't match the app version $version (scripts/set-version.mjs)."
             exit 1
           fi
-      - name: Release notes from CHANGELOG.md
-        run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > notes.md
-      - name: Create the draft release
-        id: release
-        uses: actions/github-script@v8
-        with:
-          script: |
-            const fs = require('fs');
-            const tag = context.ref.replace('refs/tags/', '');
-            const { data } = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: tag,
-              name: `Headspace ${tag.replace(/^v/, '')}`,
-              body: fs.readFileSync('notes.md', 'utf8'),
-              draft: true,
-              prerelease: tag.includes('-'),
-            });
-            return data.id;
+      - name: CHANGELOG.md has a section for it
+        run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > /dev/null
+      - name: The update key is set
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Add the TAURI_SIGNING_PRIVATE_KEY secret: the contents of the update signing key."
+            exit 1
+          fi
 
   build:
-    needs: draft
+    needs: check
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
             target: aarch64-apple-darwin
+            arch: aarch64
           - os: macos-latest
             target: x86_64-apple-darwin
+            arch: x64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            arch: x64
           # The oldest supported Ubuntu, so the .deb and AppImage run on older systems too.
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            arch: x64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -118,16 +113,62 @@ jobs:
           else
             echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
           fi
-      - name: Build, sign the updates and upload to the draft release
-        uses: tauri-apps/tauri-action@v0
+      - name: Build and sign the updates
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        # The release config adds the update address and the update files.
+        run: pnpm tauri build --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
+      - name: Collect the files
+        run: |
+          bundle="target/${{ matrix.target }}/release/bundle"
+          mkdir -p out
+          shopt -s nullglob
+          for f in "$bundle"/dmg/*.dmg "$bundle"/nsis/*-setup.exe "$bundle"/nsis/*-setup.exe.sig \
+                   "$bundle"/msi/*.msi "$bundle"/msi/*.msi.sig "$bundle"/deb/*.deb "$bundle"/deb/*.deb.sig \
+                   "$bundle"/rpm/*.rpm "$bundle"/rpm/*.rpm.sig "$bundle"/appimage/*.AppImage "$bundle"/appimage/*.AppImage.sig; do
+            cp "$f" out/
+          done
+          # The macOS update archive is "Headspace.app.tar.gz" for both architectures: name them apart.
+          for f in "$bundle"/macos/*.app.tar.gz "$bundle"/macos/*.app.tar.gz.sig; do
+            name=$(basename "$f")
+            cp "$f" "out/${name/.app.tar.gz/_${{ matrix.arch }}.app.tar.gz}"
+          done
+          ls -l out
+      - uses: actions/upload-artifact@v7
         with:
-          releaseId: ${{ needs.draft.outputs.release_id }}
-          tauriScript: pnpm tauri
-          # The release config adds the update address (development builds have none).
-          args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
+          name: release-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only when every build succeeded: one draft release with everything.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: release-*
+          path: files
+          merge-multiple: true
+      - name: latest.json, SHA256SUMS and the description
+        run: |
+          tag="$GITHUB_REF_NAME"
+          node scripts/release-notes.mjs "$tag" > notes.md
+          node scripts/latest-json.mjs files "$tag" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag" notes.md > files/latest.json
+          # Written outside the folder first, so it doesn't list itself.
+          (cd files && sha256sum * | sort -k2 > ../SHA256SUMS) && mv SHA256SUMS files/
+          { cat notes.md; echo; node scripts/release-files.mjs files/*; } > body.md
+          cat body.md
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          prerelease=""
+          case "$tag" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$tag" files/* --draft --verify-tag $prerelease \
+            --title "Headspace ${tag#v}" --notes-file body.md

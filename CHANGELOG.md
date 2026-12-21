@@ -63,6 +63,6 @@ The apps aren't code-signed yet, so the first launch asks for confirmation:
 
 - **macOS:** open the .dmg and drag Headspace to Applications. The first time, right-click Headspace → Open (or System Settings → Privacy & Security → Open Anyway).
 - **Windows:** if SmartScreen stops the installer, click More info → Run anyway.
-- **Linux:** install the .deb or .rpm with your package manager, or make the AppImage executable and run it. Updates install automatically for the AppImage; the .deb and .rpm update with a newer package.
+- **Linux:** install the .deb or .rpm with your package manager, or make the AppImage executable and run it. Each of them updates itself.
 
 Headspace needs `git` installed (Git for Windows on Windows).
