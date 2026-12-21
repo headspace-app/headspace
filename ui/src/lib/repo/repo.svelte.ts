@@ -50,6 +50,11 @@ export class RepoTab {
   /** Incremented to focus the search field. */
   searchFocus = $state(0);
   selectedIndex = $state<number | null>(null);
+  /**
+   * Commits selected together (Cmd/Ctrl-click, Shift-click), by row; empty when one commit
+   * is selected. Includes the selected row.
+   */
+  multi = new SvelteMap<number, HistoryRow>();
   selectedOid = $state<string | null>(null);
   details = $state<CommitDetails | null>(null);
   detailsError = $state<string | null>(null);
@@ -241,6 +246,12 @@ export class RepoTab {
   skipCommit = () => this.#run(() => ipc.repoSkip(this.id), true);
   abortOperation = () => this.#run(() => ipc.repoAbort(this.id), true);
   takeSide = (path: string, ours: boolean) => this.#run(() => ipc.repoTakeSide(this.id, path, ours));
+  resolveWithFile = (path: string, source: string) => this.#run(() => ipc.repoResolveWithFile(this.id, path, source));
+  async keepBoth(path: string) {
+    let other = '';
+    if (await this.#run(async () => (other = await ipc.repoKeepBoth(this.id, path))))
+      this.notice = `Kept both versions: theirs is saved as “${other}”.`;
+  }
   mergeTool = (path: string) => this.#run(() => ipc.repoMergeTool(this.id, path));
   ignore = (pattern: string) => this.#run(() => ipc.repoIgnore(this.id, pattern));
 
@@ -257,6 +268,8 @@ export class RepoTab {
       const h = await ipc.repoHistory(this.id, reload);
       this.#generation++;
       this.#pages.clear();
+      // Rows move on a reload.
+      this.multi.clear();
       this.#loading.clear();
       this.count = h.count;
       this.maxWidth = Math.max(1, h.maxWidth);
@@ -360,6 +373,46 @@ export class RepoTab {
       await this.#loadPage(page);
     }
     return this.#pages.get(page)?.[index - page * PAGE_SIZE];
+  }
+
+  /** Cmd/Ctrl-click: add a commit to the selection, or take it out. */
+  async toggleSelect(index: number) {
+    if (this.multi.size === 0 && this.selectedIndex !== null && this.selectedIndex !== index) {
+      const current = await this.rowAsync(this.selectedIndex);
+      if (current) this.multi.set(this.selectedIndex, current);
+    }
+    if (this.multi.has(index)) {
+      this.multi.delete(index);
+      if (this.multi.size === 1) this.multi.clear();
+      return;
+    }
+    const row = await this.rowAsync(index);
+    if (!row) return;
+    if (this.multi.size) this.multi.set(index, row);
+    await this.select(index);
+  }
+
+  /** Shift-click: select the commits from the selected one to `index` (at most 1,000). */
+  async selectRange(index: number, positions: number[] | null) {
+    const anchor = this.selectedIndex;
+    if (anchor === null || anchor === index) return this.select(index);
+    // `positions` lists the rows shown (when filtered by a search); otherwise every row.
+    const from = positions ? positions.indexOf(anchor) : anchor;
+    const to = positions ? positions.indexOf(index) : index;
+    if (from < 0 || to < 0) return this.select(index);
+    const lo = Math.min(from, to);
+    const hi = Math.min(Math.max(from, to), lo + 999);
+    this.multi.clear();
+    for (let p = lo; p <= hi; p++) {
+      const i = positions ? positions[p] : p;
+      const row = await this.rowAsync(i);
+      if (row) this.multi.set(i, row);
+    }
+  }
+
+  /** The selected commits, newest first (as listed). */
+  get selectedRows(): HistoryRow[] {
+    return [...this.multi.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => r);
   }
 
   async select(index: number) {

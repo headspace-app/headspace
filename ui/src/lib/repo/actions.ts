@@ -338,9 +338,18 @@ export async function rebase(repo: RepoTab, onto: string, label: string) {
     title: 'Rebase',
     message: `Rebase “${branch}” onto “${label}”? The commits on “${branch}” that are not in “${label}” are replayed on top of it, which rewrites them.`,
     ok: 'Rebase',
-    fields: [{ kind: 'checkbox', key: 'autostash', label: 'Stash local changes and reapply them', value: true }],
+    fields: [
+      { kind: 'checkbox', key: 'autostash', label: 'Stash local changes and reapply them', value: true },
+      {
+        kind: 'checkbox',
+        key: 'keepMerges',
+        label: 'Keep merge commits',
+        value: false,
+        hint: 'Recreates the merges on the branch instead of flattening them into a line of commits.',
+      },
+    ],
   });
-  if (v) await repo.run(() => ipc.repoRebase(repo.id, onto, Boolean(v.autostash)), true);
+  if (v) await repo.run(() => ipc.repoRebase(repo.id, onto, Boolean(v.autostash), Boolean(v.keepMerges)), true);
 }
 
 // ---- Tags
@@ -618,6 +627,19 @@ export function remoteMenu(repo: RepoTab, r: RemoteRefs) {
   ]);
 }
 
+/** The menu for several selected commits, newest first. */
+export function commitsMenu(repo: RepoTab, cs: CommitRef[]) {
+  const free = !repo.busy && !repo.operation && !repo.info.head.unborn;
+  const head = repo.info.head.oid;
+  void popup([
+    { label: `Cherry-pick ${cs.length} Commits…`, enabled: free && !cs.some((c) => c.oid === head), action: () => void cherryPick(repo, cs) },
+    { label: `Revert ${cs.length} Commits…`, enabled: free, action: () => void revert(repo, cs) },
+    'separator',
+    { label: 'Copy SHAs', action: () => void writeText(cs.map((c) => c.oid).join('\n')) },
+    { label: 'Copy Subjects', action: () => void writeText(cs.map((c) => c.summary).join('\n')) },
+  ]);
+}
+
 export function commitMenu(repo: RepoTab, c: CommitRef) {
   const { oid, summary } = c;
   const idle = !repo.busy;
@@ -630,8 +652,8 @@ export function commitMenu(repo: RepoTab, c: CommitRef) {
     { label: `Check Out ${short}…`, enabled: idle, action: () => void checkoutDetached(repo, oid, `commit ${short}`) },
     ...integrate(repo, oid, short, isHead),
     'separator',
-    { label: `Cherry-pick ${short}…`, enabled: free && !isHead && !repo.info.head.unborn, action: () => void cherryPick(repo, c) },
-    { label: `Revert ${short}…`, enabled: free && !repo.info.head.unborn, action: () => void revert(repo, c) },
+    { label: `Cherry-pick ${short}…`, enabled: free && !isHead && !repo.info.head.unborn, action: () => void cherryPick(repo, [c]) },
+    { label: `Revert ${short}…`, enabled: free && !repo.info.head.unborn, action: () => void revert(repo, [c]) },
     { label: `Reset ${target} to Here…`, enabled: free && !isHead && !repo.info.head.unborn, action: () => void reset(repo, c) },
     {
       label: `Interactive Rebase from ${short}…`,

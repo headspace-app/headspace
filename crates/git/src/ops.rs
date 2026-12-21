@@ -367,11 +367,21 @@ impl Git {
         self.outcome(dir, r)
     }
 
-    /// Rebase the current branch onto `onto`.
-    pub fn rebase(&self, dir: &Path, onto: &str, autostash: bool) -> Result<Outcome> {
+    /// Rebase the current branch onto `onto`. With `keep_merges`, merge commits on the branch
+    /// are recreated (`--rebase-merges`) instead of flattened away.
+    pub fn rebase(
+        &self,
+        dir: &Path,
+        onto: &str,
+        autostash: bool,
+        keep_merges: bool,
+    ) -> Result<Outcome> {
         let mut args = vec!["rebase"];
         if autostash {
             args.push("--autostash");
+        }
+        if keep_merges {
+            args.push("--rebase-merges");
         }
         args.push(arg(onto, "revision")?);
         let r = self.run(dir, &args, None);
@@ -425,6 +435,28 @@ impl Git {
             self.run(dir, &Self::with_paths(&["rm", "-q"], &paths), None)
                 .map(drop)
         }
+    }
+
+    /// Resolve a conflict keeping both versions: ours stays at `path`, theirs (`theirs`, its
+    /// bytes) is written next to it as `name (theirs).ext` (see `both_path`). Both are staged.
+    /// Returns the second file's path.
+    pub fn keep_both(&self, dir: &Path, path: &str, theirs: &[u8]) -> Result<String> {
+        let other = both_path(path, "theirs", |p| dir.join(p).exists());
+        let full = dir.join(&other);
+        std::fs::write(&full, theirs)
+            .map_err(|e| Error::Cli(format!("Could not write {other}: {e}")))?;
+        self.take_side(dir, path, true, true)?;
+        self.stage(dir, std::slice::from_ref(&other))?;
+        Ok(other)
+    }
+
+    /// Resolve a conflict with the contents of another file (e.g. merged in another app).
+    pub fn resolve_with_file(&self, dir: &Path, path: &str, source: &Path) -> Result<()> {
+        let bytes = std::fs::read(source)
+            .map_err(|e| Error::Cli(format!("Could not read {}: {e}", source.display())))?;
+        std::fs::write(dir.join(path), bytes)
+            .map_err(|e| Error::Cli(format!("Could not write {path}: {e}")))?;
+        self.stage(dir, &[path.to_owned()])
     }
 
     /// Open the configured merge tool (`merge.tool`) for one file; returns when it closes.
@@ -528,6 +560,8 @@ pub struct Operation {
 pub struct ConflictSides {
     pub ours: SideChange,
     pub theirs: SideChange,
+    /// An image (by extension): the sides can be previewed.
+    pub image: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -656,6 +690,29 @@ impl Repository {
             .unwrap_or_else(|| oid.chars().take(7).collect())
     }
 
+    /// One side's version of a conflicted file (`None`: that side deleted it).
+    pub fn conflict_bytes(&self, path: &str, ours: bool) -> Result<Option<Vec<u8>>> {
+        let mut index = self.repo.index()?;
+        index.read(true)?;
+        for c in index.conflicts()? {
+            let c = c?;
+            let p = [&c.our, &c.their, &c.ancestor]
+                .into_iter()
+                .flatten()
+                .next()
+                .map(|e| String::from_utf8_lossy(&e.path).into_owned());
+            if p.as_deref() != Some(path) {
+                continue;
+            }
+            let side = if ours { &c.our } else { &c.their };
+            return match side {
+                Some(e) => Ok(Some(self.repo.find_blob(e.id)?.content().to_vec())),
+                None => Ok(None),
+            };
+        }
+        Err(Error::NotFound(format!("{path} has no conflict")))
+    }
+
     /// How each side changed a conflicted file (from the index's conflict stages).
     pub fn conflict_sides(&self, path: &str) -> Result<ConflictSides> {
         let mut index = self.repo.index()?;
@@ -678,8 +735,54 @@ impl Repository {
             return Ok(ConflictSides {
                 ours: change(&c.our),
                 theirs: change(&c.their),
+                image: crate::diff::is_image(path),
             });
         }
         Err(Error::NotFound(format!("{path} has no conflict")))
+    }
+}
+/// A free path next to `path` for another version of it: `img/logo (theirs).png`, then
+/// `img/logo (theirs 2).png`… A leading dot is part of the name (`.env (theirs)`).
+pub fn both_path(path: &str, label: &str, exists: impl Fn(&str) -> bool) -> String {
+    let (folder, name) = match path.rfind('/') {
+        Some(i) => (&path[..=i], &path[i + 1..]),
+        None => ("", path),
+    };
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    (1..)
+        .map(|n| {
+            let tag = if n == 1 {
+                label.to_owned()
+            } else {
+                format!("{label} {n}")
+            };
+            format!("{folder}{stem} ({tag}){ext}")
+        })
+        .find(|p| !exists(p))
+        .expect("some name is free")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::both_path;
+
+    #[test]
+    fn names_for_the_other_version() {
+        let none = |_: &str| false;
+        assert_eq!(
+            both_path("img/logo.png", "theirs", none),
+            "img/logo (theirs).png"
+        );
+        assert_eq!(both_path("Makefile", "theirs", none), "Makefile (theirs)");
+        assert_eq!(both_path(".env", "theirs", none), ".env (theirs)");
+        assert_eq!(both_path("a.tar.gz", "theirs", none), "a.tar (theirs).gz");
+        let taken = |p: &str| p == "logo (theirs).png" || p == "logo (theirs 2).png";
+        assert_eq!(
+            both_path("logo.png", "theirs", taken),
+            "logo (theirs 3).png"
+        );
     }
 }

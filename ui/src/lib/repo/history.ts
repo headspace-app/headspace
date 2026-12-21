@@ -18,33 +18,42 @@ export interface CommitRef {
 const short = (oid: string) => oid.slice(0, 7);
 const quote = (c: CommitRef) => `${short(c.oid)} “${c.summary}”`;
 
-export async function cherryPick(repo: RepoTab, c: CommitRef) {
-  const merge = c.parents.length > 1;
+const what = (cs: CommitRef[]) => (cs.length === 1 ? quote(cs[0]) : `${cs.length} commits`);
+
+/** Cherry-pick commits, given newest first (as listed); they are applied oldest first. */
+export async function cherryPick(repo: RepoTab, cs: CommitRef[]) {
+  const merges = cs.filter((c) => c.parents.length > 1).length;
+  const head = repo.info.head.detached ? 'HEAD' : `“${repo.info.head.branch}”`;
   const v = await form({
     title: 'Cherry-pick',
-    message: `Apply the changes of ${quote(c)} on top of ${repo.info.head.detached ? 'HEAD' : `“${repo.info.head.branch}”`}.${
-      merge ? ' It is a merge: its changes relative to its first parent are applied.' : ''
+    message: `Apply the changes of ${what(cs)} on top of ${head}${cs.length > 1 ? ', oldest first' : ''}.${
+      merges ? ` ${merges === 1 && cs.length === 1 ? 'It is a merge' : 'Merges among them'}: changes relative to the first parent are applied.` : ''
     }`,
     ok: 'Cherry-pick',
     fields: [{ kind: 'checkbox', key: 'noCommit', label: 'Only stage the changes (no commit)', value: false }],
   });
   if (!v) return;
   const noCommit = Boolean(v.noCommit);
-  await repo.run(() => ipc.repoCherryPick(repo.id, c.oid, noCommit, merge), true);
+  const oids = cs.map((c) => c.oid).reverse();
+  await repo.run(() => ipc.repoCherryPick(repo.id, oids, noCommit, merges > 0), true);
   if (noCommit && !repo.notice) repo.view = 'changes';
 }
 
-export async function revert(repo: RepoTab, c: CommitRef) {
-  const merge = c.parents.length > 1;
+/** Revert commits, given newest first: each is undone in that order. */
+export async function revert(repo: RepoTab, cs: CommitRef[]) {
+  const merges = cs.filter((c) => c.parents.length > 1).length;
   const v = await form({
     title: 'Revert',
-    message: `Create a commit that undoes ${quote(c)}.${merge ? ' It is a merge: the changes it brought in are undone.' : ''}`,
+    message: `Create ${cs.length === 1 ? 'a commit that undoes' : 'commits that undo'} ${what(cs)}${cs.length > 1 ? ', newest first' : ''}.${
+      merges ? ` ${merges === 1 && cs.length === 1 ? 'It is a merge' : 'Merges among them'}: the changes they brought in are undone.` : ''
+    }`,
     ok: 'Revert',
-    fields: [{ kind: 'checkbox', key: 'noCommit', label: 'Only stage the changes (no commit)', value: false }],
+    fields: [{ kind: 'checkbox', key: 'noCommit', label: cs.length > 1 ? 'Only stage the changes (one commit of your own)' : 'Only stage the changes (no commit)', value: false }],
   });
   if (!v) return;
   const noCommit = Boolean(v.noCommit);
-  await repo.run(() => ipc.repoRevert(repo.id, c.oid, noCommit, merge), true);
+  const oids = cs.map((c) => c.oid);
+  await repo.run(() => ipc.repoRevert(repo.id, oids, noCommit, merges > 0), true);
   if (noCommit && !repo.notice) repo.view = 'changes';
 }
 

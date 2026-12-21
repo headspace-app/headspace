@@ -352,7 +352,10 @@ fn rebase_conflict_continue() {
     commit(d, "a.txt", "main\n", "main change");
     g.switch_branch(d, "feature").unwrap();
 
-    assert_eq!(g.rebase(d, "main", false).unwrap(), Outcome::Conflicts);
+    assert_eq!(
+        g.rebase(d, "main", false, false).unwrap(),
+        Outcome::Conflicts
+    );
     let repo = Repository::open(d).unwrap();
     let op = repo.operation().unwrap().unwrap();
     assert_eq!(op.state, "rebase");
@@ -491,4 +494,58 @@ fn fast_forward_a_branch_without_checking_it_out() {
     g.fast_forward_branch(d, "old", "main").unwrap();
     assert_eq!(git(d, &["rev-parse", "old"]), tip);
     assert!(d.join("x.txt").exists());
+}
+
+#[test]
+fn binary_conflicts_keep_both_or_use_a_file() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    let png = |b: u8| vec![0x89, b'P', b'N', b'G', 0, b];
+    std::fs::write(d.join("logo.png"), png(1)).unwrap();
+    std::fs::write(d.join("icon.png"), png(1)).unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "images"]);
+    git(d, &["switch", "-qc", "other"]);
+    std::fs::write(d.join("logo.png"), png(3)).unwrap();
+    std::fs::write(d.join("icon.png"), png(3)).unwrap();
+    git(d, &["commit", "-qam", "theirs"]);
+    git(d, &["switch", "-q", "main"]);
+    std::fs::write(d.join("logo.png"), png(2)).unwrap();
+    std::fs::write(d.join("icon.png"), png(2)).unwrap();
+    git(d, &["commit", "-qam", "ours"]);
+    let _ = Command::new("git")
+        .args(["merge", "-q", "other"])
+        .current_dir(d)
+        .output();
+
+    let r = Repository::open(d).unwrap();
+    assert_eq!(r.conflict_bytes("logo.png", true).unwrap(), Some(png(2)));
+    let theirs = r.conflict_bytes("logo.png", false).unwrap().unwrap();
+    assert_eq!(theirs, png(3));
+
+    let other = g.keep_both(d, "logo.png", &theirs).unwrap();
+    assert_eq!(other, "logo (theirs).png");
+    assert_eq!(std::fs::read(d.join("logo.png")).unwrap(), png(2));
+    assert_eq!(std::fs::read(d.join(&other)).unwrap(), png(3));
+
+    let merged = d.join("merged.bin");
+    std::fs::write(&merged, png(9)).unwrap();
+    g.resolve_with_file(d, "icon.png", &merged).unwrap();
+    assert_eq!(std::fs::read(d.join("icon.png")).unwrap(), png(9));
+
+    // Both resolved and staged, the new file too (logo.png is as it was on our side).
+    let status = git(
+        d,
+        &[
+            "status",
+            "--porcelain",
+            "--",
+            "logo.png",
+            "icon.png",
+            "logo (theirs).png",
+        ],
+    );
+    assert_eq!(status, "M  icon.png\nA  \"logo (theirs).png\"\n");
+    assert_eq!(git(d, &["diff", "--name-only", "--diff-filter=U"]), "");
 }

@@ -15,12 +15,12 @@ pub async fn repo_cherry_pick(
     repos: State<'_, Repos>,
     config: State<'_, AppConfig>,
     id: u32,
-    oid: String,
+    oids: Vec<String>,
     no_commit: bool,
     mainline: bool,
 ) -> CmdResult<Outcome> {
     let (dir, _, git) = context(&repos, &config, id)?;
-    blocking(move || Ok(git.cherry_pick(&dir, &oid, no_commit, mainline)?)).await
+    blocking(move || Ok(git.cherry_pick(&dir, &oids, no_commit, mainline)?)).await
 }
 
 #[tauri::command]
@@ -28,12 +28,12 @@ pub async fn repo_revert(
     repos: State<'_, Repos>,
     config: State<'_, AppConfig>,
     id: u32,
-    oid: String,
+    oids: Vec<String>,
     no_commit: bool,
     mainline: bool,
 ) -> CmdResult<Outcome> {
     let (dir, _, git) = context(&repos, &config, id)?;
-    blocking(move || Ok(git.revert(&dir, &oid, no_commit, mainline)?)).await
+    blocking(move || Ok(git.revert(&dir, &oids, no_commit, mainline)?)).await
 }
 
 #[tauri::command]

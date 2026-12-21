@@ -321,9 +321,10 @@ pub async fn repo_rebase(
     id: u32,
     onto: String,
     autostash: bool,
+    keep_merges: bool,
 ) -> CmdResult<Outcome> {
     local(&repos, &config, id, move |g, d| {
-        g.rebase(d, &onto, autostash)
+        g.rebase(d, &onto, autostash, keep_merges)
     })
     .await
 }
@@ -379,6 +380,62 @@ pub async fn repo_conflict(
 ) -> CmdResult<ConflictSides> {
     let s = repos.get(id)?;
     blocking(move || Ok(s.repo.lock().conflict_sides(&path)?)).await
+}
+
+/// One side's version of a conflicted file, as bytes (an error if that side deleted it).
+#[tauri::command]
+pub async fn repo_conflict_bytes(
+    repos: State<'_, Repos>,
+    id: u32,
+    path: String,
+    ours: bool,
+) -> CmdResult<tauri::ipc::Response> {
+    let s = repos.get(id)?;
+    blocking(move || {
+        let bytes = s.repo.lock().conflict_bytes(&path, ours)?;
+        let bytes =
+            bytes.ok_or_else(|| CommandError::Other(format!("That side deleted {path}.")))?;
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}
+
+/// Resolve a conflicted file keeping both versions; returns where theirs was saved.
+#[tauri::command]
+pub async fn repo_keep_both(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    path: String,
+) -> CmdResult<String> {
+    let s = repos.get(id)?;
+    let (p, s2) = (path.clone(), s.clone());
+    let theirs = blocking(move || Ok(s2.repo.lock().conflict_bytes(&p, false)?))
+        .await?
+        .ok_or_else(|| {
+            CommandError::Other(format!(
+                "Their side deleted {path}: there's only one version to keep."
+            ))
+        })?;
+    local(&repos, &config, id, move |g, d| {
+        g.keep_both(d, &path, &theirs)
+    })
+    .await
+}
+
+/// Resolve a conflicted file with the contents of a file the user picked.
+#[tauri::command]
+pub async fn repo_resolve_with_file(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    path: String,
+    source: String,
+) -> CmdResult {
+    local(&repos, &config, id, move |g, d| {
+        g.resolve_with_file(d, &path, std::path::Path::new(&source))
+    })
+    .await
 }
 
 /// Resolve a conflicted file with one side's version.

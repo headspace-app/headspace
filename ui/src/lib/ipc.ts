@@ -369,6 +369,8 @@ export type SideChange = 'added' | 'modified' | 'deleted';
 export interface ConflictSides {
   ours: SideChange;
   theirs: SideChange;
+  /** An image (by extension): the sides can be previewed. */
+  image: boolean;
 }
 
 export interface AskpassPrompt {
@@ -421,14 +423,20 @@ export const repoSwitchDetached = (id: RepoId, rev: string) => invoke<void>('rep
 export const repoSwitchStashing = (id: RepoId, branch: string) => invoke<void>('repo_switch_stashing', { id, branch });
 
 export const repoMerge = (id: RepoId, rev: string, mode: MergeMode) => invoke<Outcome>('repo_merge', { id, rev, mode });
-export const repoRebase = (id: RepoId, onto: string, autostash: boolean) =>
-  invoke<Outcome>('repo_rebase', { id, onto, autostash });
+export const repoRebase = (id: RepoId, onto: string, autostash: boolean, keepMerges: boolean) =>
+  invoke<Outcome>('repo_rebase', { id, onto, autostash, keepMerges });
 export const repoOperation = (id: RepoId) => invoke<Operation | null>('repo_operation', { id });
 export const repoContinue = (id: RepoId) => invoke<Outcome>('repo_continue', { id });
 export const repoSkip = (id: RepoId) => invoke<Outcome>('repo_skip', { id });
 export const repoAbort = (id: RepoId) => invoke<void>('repo_abort', { id });
 
 export const repoConflict = (id: RepoId, path: string) => invoke<ConflictSides>('repo_conflict', { id, path });
+/** One side's version of a conflicted file. */
+export const repoConflictBytes = (id: RepoId, path: string, ours: boolean) => invoke<ArrayBuffer>('repo_conflict_bytes', { id, path, ours });
+/** Keep both versions: theirs is saved next to the file; returns its path. */
+export const repoKeepBoth = (id: RepoId, path: string) => invoke<string>('repo_keep_both', { id, path });
+/** Resolve a conflict with the contents of another file. */
+export const repoResolveWithFile = (id: RepoId, path: string, source: string) => invoke<void>('repo_resolve_with_file', { id, path, source });
 export const repoTakeSide = (id: RepoId, path: string, ours: boolean) => invoke<void>('repo_take_side', { id, path, ours });
 export const repoMergeTool = (id: RepoId, path: string) => invoke<void>('repo_merge_tool', { id, path });
 
@@ -480,6 +488,8 @@ export interface BlameCommit {
   time: number;
   summary: string;
   path: string;
+  /** The parent and the file's path there; null when this commit added the file. */
+  previous: { oid: string; path: string } | null;
 }
 
 export interface Blame {
@@ -508,10 +518,12 @@ export interface Contributor {
   weeks: number[];
 }
 
-export const repoCherryPick = (id: RepoId, oid: string, noCommit: boolean, mainline: boolean) =>
-  invoke<Outcome>('repo_cherry_pick', { id, oid, noCommit, mainline });
-export const repoRevert = (id: RepoId, oid: string, noCommit: boolean, mainline: boolean) =>
-  invoke<Outcome>('repo_revert', { id, oid, noCommit, mainline });
+/** Commits are applied in the order given (oldest first). */
+export const repoCherryPick = (id: RepoId, oids: string[], noCommit: boolean, mainline: boolean) =>
+  invoke<Outcome>('repo_cherry_pick', { id, oids, noCommit, mainline });
+/** Commits are undone in the order given (newest first). */
+export const repoRevert = (id: RepoId, oids: string[], noCommit: boolean, mainline: boolean) =>
+  invoke<Outcome>('repo_revert', { id, oids, noCommit, mainline });
 export const repoReset = (id: RepoId, rev: string, mode: ResetMode) => invoke<void>('repo_reset', { id, rev, mode });
 export const repoRebasePlan = (id: RepoId, base: string | null) => invoke<RebasePlan>('repo_rebase_plan', { id, base });
 export const repoRebaseInteractive = (id: RepoId, onto: string | null, steps: RebaseStep[], autostash: boolean) =>

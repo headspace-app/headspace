@@ -263,7 +263,11 @@ mod tests {
         s.branches.insert(
             "/repo".into(),
             BranchPrefs {
-                pinned: vec!["refs/heads/main".into(), "refs/heads/main".into(), "main".into()],
+                pinned: vec![
+                    "refs/heads/main".into(),
+                    "refs/heads/main".into(),
+                    "main".into(),
+                ],
                 hidden: vec!["refs/remotes/origin/old".into()],
             },
         );

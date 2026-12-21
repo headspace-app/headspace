@@ -73,14 +73,19 @@ fn cherry_pick_revert_and_reset() {
     git(d, &["switch", "-q", "main"]);
 
     assert_eq!(
-        g.cherry_pick(d, &picked, false, false).unwrap(),
+        g.cherry_pick(d, std::slice::from_ref(&picked), false, false)
+            .unwrap(),
         Outcome::Done
     );
     assert_eq!(read(d, "b.txt"), "b\n");
     assert_eq!(subjects(d)[0], "add b");
 
     let head = git(d, &["rev-parse", "HEAD"]).trim().to_owned();
-    assert_eq!(g.revert(d, &head, false, false).unwrap(), Outcome::Done);
+    assert_eq!(
+        g.revert(d, std::slice::from_ref(&head), false, false)
+            .unwrap(),
+        Outcome::Done
+    );
     assert!(!d.join("b.txt").exists());
     assert!(subjects(d)[0].starts_with("Revert \"add b\""));
 
@@ -105,7 +110,8 @@ fn cherry_pick_conflict_stops() {
     git(d, &["switch", "-q", "main"]);
     commit(d, "a.txt", "ours\n", "main edit");
     assert_eq!(
-        g.cherry_pick(d, &theirs, false, false).unwrap(),
+        g.cherry_pick(d, std::slice::from_ref(&theirs), false, false)
+            .unwrap(),
         Outcome::Conflicts
     );
     let op = Repository::open(d).unwrap().operation().unwrap().unwrap();
@@ -272,6 +278,20 @@ fn blame_and_file_history_follow_renames() {
             .starts_with("0000000")
     );
     assert_eq!(blame.lines[3].text, "delta");
+
+    // Clicking through: "add gamma" came after the rename; before it, the file had two lines.
+    let gamma = &blame.commits[blame.lines[2].commit];
+    let before = gamma.previous.clone().unwrap();
+    assert_eq!(before.path, "src/new.txt");
+    let older = g.blame(d, Some(&before.oid), &before.path).unwrap();
+    assert_eq!(older.lines.len(), 2);
+    // Through the rename to the commit that added the file, which has nothing before it.
+    let added = &older.commits[older.lines[0].commit];
+    assert_eq!(
+        (added.summary.as_str(), added.path.as_str()),
+        ("add file", "src/old.txt")
+    );
+    assert_eq!(added.previous, None);
 
     let at_head = g.blame(d, Some("HEAD"), "src/new.txt").unwrap();
     assert_eq!(at_head.lines.len(), 3);
@@ -440,4 +460,64 @@ fn hidden_branches_leave_the_history() {
         .collect();
     assert!(names.contains(&"both".to_owned()));
     assert!(!names.contains(&"noise".to_owned()));
+}
+
+#[test]
+fn cherry_pick_and_revert_several_commits() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    git(d, &["switch", "-qc", "topic"]);
+    let b = commit(d, "b.txt", "b\n", "add b");
+    let c = commit(d, "c.txt", "c\n", "add c");
+    // A merge among them: -m 1 must not upset the plain commits.
+    git(d, &["switch", "-qc", "side", "HEAD~2"]);
+    commit(d, "s.txt", "s\n", "add s");
+    git(d, &["switch", "-q", "topic"]);
+    git(d, &["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+    let m = git(d, &["rev-parse", "HEAD"]).trim().to_owned();
+    git(d, &["switch", "-q", "main"]);
+
+    assert_eq!(
+        g.cherry_pick(d, &[b.clone(), c.clone(), m.clone()], false, true)
+            .unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        &subjects(d)[..4],
+        ["merge side", "add c", "add b", "initial"]
+    );
+    assert_eq!(read(d, "s.txt"), "s\n");
+
+    // Newest first, as the commit list gives them.
+    let picked: Vec<String> = git(d, &["log", "-3", "--format=%H"])
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(g.revert(d, &picked, false, true).unwrap(), Outcome::Done);
+    assert!(!d.join("b.txt").exists() && !d.join("c.txt").exists() && !d.join("s.txt").exists());
+    assert!(subjects(d)[0].starts_with("Revert \"add b\""));
+}
+
+#[test]
+fn rebase_keeps_merges_when_asked() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    git(d, &["switch", "-qc", "topic"]);
+    commit(d, "b.txt", "b\n", "add b");
+    git(d, &["switch", "-qc", "side"]);
+    commit(d, "s.txt", "s\n", "add s");
+    git(d, &["switch", "-q", "topic"]);
+    git(d, &["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+    git(d, &["switch", "-q", "main"]);
+    commit(d, "m.txt", "m\n", "on main");
+    git(d, &["switch", "-q", "topic"]);
+
+    assert_eq!(g.rebase(d, "main", false, true).unwrap(), Outcome::Done);
+    assert_eq!(subjects(d)[0], "merge side");
+    assert_eq!(
+        git(d, &["rev-list", "--merges", "--count", "main..HEAD"]).trim(),
+        "1"
+    );
 }

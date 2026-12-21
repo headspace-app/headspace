@@ -15,6 +15,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - Fast-forward a branch to its upstream without checking it out.
 - Drag a branch onto another: onto the current branch to merge or rebase, onto another local branch to fast-forward it, onto a remote branch to push.
 
+### History
+
+- Select several commits with Cmd-click (Ctrl-click on Windows and Linux) or Shift-click, then cherry-pick or revert them together.
+- Rebase can keep merge commits instead of flattening them.
+- Blame: the button on a commit's label shows the file as it was before that commit, in the same window and through renames. Back and Forward retrace the steps.
+- Conflicts in images and other binary files show both versions with their sizes (and the pictures), and can be resolved by keeping both versions or with another file.
+
 ## [0.1.0] - 2026-12-21
 
 The first release of Headspace, a desktop Git client for macOS, Windows and Linux.

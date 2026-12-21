@@ -187,11 +187,12 @@ pub fn rebase_todo(steps: &[RebaseStep], dir: &Path) -> Result<(String, Vec<(Str
 }
 
 impl Git {
-    /// Apply the changes of `oid` on top of HEAD. `mainline` picks the parent of a merge.
+    /// Apply the changes of `oids` on top of HEAD, in the order given (oldest first).
+    /// `mainline` picks the first parent of merges (and is harmless for other commits).
     pub fn cherry_pick(
         &self,
         dir: &Path,
-        oid: &str,
+        oids: &[String],
         no_commit: bool,
         mainline: bool,
     ) -> Result<Outcome> {
@@ -202,16 +203,21 @@ impl Git {
         if mainline {
             args.extend(["-m", "1"]);
         }
-        args.push(arg(oid, "commit")?);
+        for oid in oids {
+            args.push(arg(oid, "commit")?);
+        }
+        if oids.is_empty() {
+            return Err(Error::Cli("No commits to cherry-pick.".into()));
+        }
         let r = self.run(dir, &args, None);
         self.outcome(dir, r)
     }
 
-    /// Create a commit that undoes `oid`.
+    /// Create commits that undo `oids`, in the order given (newest first).
     pub fn revert(
         &self,
         dir: &Path,
-        oid: &str,
+        oids: &[String],
         no_commit: bool,
         mainline: bool,
     ) -> Result<Outcome> {
@@ -222,7 +228,12 @@ impl Git {
         if mainline {
             args.extend(["-m", "1"]);
         }
-        args.push(arg(oid, "commit")?);
+        for oid in oids {
+            args.push(arg(oid, "commit")?);
+        }
+        if oids.is_empty() {
+            return Err(Error::Cli("No commits to revert.".into()));
+        }
         let r = self.run(dir, &args, None);
         self.outcome(dir, r)
     }

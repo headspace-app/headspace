@@ -1,8 +1,12 @@
 <script lang="ts">
   // A conflicted file: what each side did to it, buttons to take one side, open the merge
   // tool or mark it resolved, and the file as it is now with its conflict regions marked.
-  // Resolve… opens the conflict resolver window (one choice per conflict).
+  // Resolve… opens the conflict resolver window (one choice per conflict). Binary files and
+  // images show each side's size (and the image), and can keep both versions or be resolved
+  // with another file (e.g. merged in an image editor).
   import { GitMerge, TriangleAlert } from '@lucide/svelte';
+  import { open } from '@tauri-apps/plugin-dialog';
+  import { fileSize } from '../format';
   import * as ipc from '../ipc';
   import type { ConflictSides, SideChange, StatusFile } from '../ipc';
   import type { RepoTab } from '../repo/repo.svelte';
@@ -18,6 +22,9 @@
   let sides = $state<ConflictSides | null>(null);
   let text = $state<string | null>(null);
   let error = $state<string | null>(null);
+  /** Binary files: each side's size, and an image's picture and dimensions. */
+  type Version = { bytes: number; url: string | null; width: number; height: number };
+  let versions = $state<{ ours: Version | null; theirs: Version | null }>({ ours: null, theirs: null });
 
   $effect(() => {
     const path = file.path;
@@ -38,6 +45,47 @@
       .catch(() => !stale && (text = null));
     return () => (stale = true);
   });
+
+  const binary = $derived(text === null && !!sides && sides.ours !== 'deleted' && sides.theirs !== 'deleted');
+
+  async function version(path: string, ours: boolean, image: boolean): Promise<Version> {
+    const buf = await ipc.repoConflictBytes(repo.id, path, ours);
+    if (!image) return { bytes: buf.byteLength, url: null, width: 0, height: 0 };
+    const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+    const type = ext === 'svg' ? 'image/svg+xml' : ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+    const url = URL.createObjectURL(new Blob([buf], { type }));
+    const img = new Image();
+    img.src = url;
+    await img.decode().catch(() => {});
+    return { bytes: buf.byteLength, url, width: img.naturalWidth, height: img.naturalHeight };
+  }
+
+  $effect(() => {
+    if (!binary || !sides) return;
+    const path = file.path;
+    const image = sides.image;
+    let stale = false;
+    const made: string[] = [];
+    versions = { ours: null, theirs: null };
+    for (const ours of [true, false]) {
+      version(path, ours, image)
+        .then((v) => {
+          if (v.url) made.push(v.url);
+          if (stale) return;
+          versions = ours ? { ...versions, ours: v } : { ...versions, theirs: v };
+        })
+        .catch(() => {});
+    }
+    return () => {
+      stale = true;
+      made.forEach((u) => URL.revokeObjectURL(u));
+    };
+  });
+
+  async function useAnotherFile() {
+    const picked = await open({ title: `Resolve “${file.path}” with`, multiple: false, directory: false });
+    if (typeof picked === 'string') await repo.resolveWithFile(file.path, picked);
+  }
 
   const labels = $derived(sideLabels(repo.operation));
   const lines = $derived(text === null ? [] : markConflicts(text));
@@ -65,6 +113,13 @@
       <div class="card">
         <div class="card-title">{ours ? labels.ours : labels.theirs}</div>
         <div class="card-change">{change ? words[change] : '…'}</div>
+        {#if binary}
+          {@const v = ours ? versions.ours : versions.theirs}
+          {#if v?.url}<div class="thumb"><img src={v.url} alt={ours ? labels.ours : labels.theirs} /></div>{/if}
+          <div class="card-size">
+            {#if v}{fileSize(v.bytes)}{#if v.url && v.width} · {v.width} × {v.height}{/if}{:else}…{/if}
+          </div>
+        {/if}
         <button class="btn" disabled={repo.busy || !sides} onclick={() => repo.takeSide(file.path, ours)}>
           {change === 'deleted' ? 'Take Deletion' : ours ? 'Take Ours' : 'Take Theirs'}
         </button>
@@ -78,11 +133,23 @@
     <button class="btn" disabled={repo.busy} onclick={() => repo.mergeTool(file.path)} title="Uses git's merge.tool setting">
       <GitMerge size={14} /> Open in Merge Tool
     </button>
+    {#if binary}
+      <button class="btn" disabled={repo.busy} onclick={() => repo.keepBoth(file.path)} title="Keep ours here and save theirs next to it as “name (theirs)”">
+        Keep Both
+      </button>
+    {/if}
+    <button class="btn" disabled={repo.busy} onclick={useAnotherFile} title="Replace the file with one you choose, such as a version merged in another app">
+      Use Another File…
+    </button>
     <button class="btn" disabled={repo.busy} onclick={markResolved} title="Stage the file as it is now">Mark as Resolved</button>
   </div>
   <div class="preview">
     {#if text === null}
-      <p class="muted">{sides?.ours === 'deleted' || sides?.theirs === 'deleted' ? 'One side deleted this file.' : 'No preview for this file.'}</p>
+      <p class="muted">
+        {#if sides?.ours === 'deleted' || sides?.theirs === 'deleted'}One side deleted this file.
+        {:else if binary}A binary file can't be merged line by line: take one side, keep both, or use another file.
+        {:else}No preview for this file.{/if}
+      </p>
     {:else}
       <pre>{#each lines as l, i (i)}<div class="line {l.region}">{l.text || ' '}</div>{/each}</pre>
     {/if}
@@ -144,9 +211,31 @@
     color: var(--fg-muted);
     margin-bottom: 4px;
   }
+  .thumb {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 140px;
+    padding: 6px;
+    border-radius: 6px;
+    /* A checkerboard shows transparent areas. */
+    background: repeating-conic-gradient(var(--bg-hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+  }
+  .thumb img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+  .card-size {
+    font-size: 12px;
+    color: var(--fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
   .actions {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 4px 16px 12px;
     border-bottom: 1px solid var(--border);

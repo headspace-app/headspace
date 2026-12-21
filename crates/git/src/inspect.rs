@@ -22,6 +22,16 @@ pub struct BlameCommit {
     pub summary: String,
     /// The file's path in that commit (it may have been renamed since).
     pub path: String,
+    /// The commit's parent and the file's path there, to blame the file as it was before
+    /// this commit; `None` when the commit added the file.
+    pub previous: Option<BlamePrevious>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BlamePrevious {
+    pub oid: String,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -64,6 +74,7 @@ pub fn parse_blame(out: &str) -> Result<Blame> {
                     time: 0,
                     summary: String::new(),
                     path: String::new(),
+                    previous: None,
                 });
                 index.insert(oid, blame.commits.len() - 1);
                 blame.commits.len() - 1
@@ -93,6 +104,14 @@ pub fn parse_blame(out: &str) -> Result<Blame> {
                 "author-time" => c.time = value.parse().unwrap_or(0),
                 "summary" => c.summary = value.to_owned(),
                 "filename" => c.path = value.to_owned(),
+                "previous" => {
+                    if let Some((oid, path)) = value.split_once(' ') {
+                        c.previous = Some(BlamePrevious {
+                            oid: oid.to_owned(),
+                            path: path.to_owned(),
+                        });
+                    }
+                }
                 _ => {}
             }
         }
@@ -227,6 +246,14 @@ filename src/a.txt
         assert_eq!(b.lines[1].commit, 0);
         assert_eq!(b.lines[2].commit, 1);
         assert_eq!(b.lines[2].original_line, 3);
+        assert_eq!(b.commits[0].previous, None);
+        assert_eq!(
+            b.commits[1].previous,
+            Some(BlamePrevious {
+                oid: "1".repeat(40),
+                path: "src/a.txt".into()
+            })
+        );
     }
 
     #[test]

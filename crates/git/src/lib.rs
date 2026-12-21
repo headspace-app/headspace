@@ -29,10 +29,12 @@ pub use commit::{CommitDetails, FileChange, FileStatus, Signature};
 pub use diff::{DiffLine, DiffOptions, FileDiff, Hunk, LfsChange, LineKind, word_ranges};
 pub use flow::{FlowConfig, FlowKind, FlowOutcome};
 pub use history::{CommitSummary, Contributor, History, RefLabel, RefLabelKind, WEEKS};
-pub use inspect::{Blame, BlameCommit, BlameLine, FileRevision};
+pub use inspect::{Blame, BlameCommit, BlameLine, BlamePrevious, FileRevision};
 pub use lfs::{LfsInfo, LfsPointer, lfs_pointer};
 pub use linked::{WorktreeCheckout, worktree_folder};
-pub use ops::{ConflictSides, MergeMode, Operation, Progress, PullMode, PushOptions, SideChange};
+pub use ops::{
+    ConflictSides, MergeMode, Operation, Progress, PullMode, PushOptions, SideChange, both_path,
+};
 pub use refs::{
     BranchRef, LastCommit, Refs, RemoteBranch, RemoteRefs, Stash, Submodule, SubmoduleState, Tag,
     Worktree,

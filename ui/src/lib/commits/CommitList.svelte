@@ -3,7 +3,8 @@
   // from Rust in pages. Each row is one compact line: graph, ref badges and subject on the
   // left; author, short SHA and age in aligned columns on the right.
   import { relativeTime, shortDate, shortSha } from '../format';
-  import { commitMenu } from '../repo/actions';
+  import { commitMenu, commitsMenu } from '../repo/actions';
+  import { isMac } from '../platform';
   import type { RepoTab } from '../repo/repo.svelte';
   import Avatar from '../ui/Avatar.svelte';
   import RefPill from '../ui/RefPill.svelte';
@@ -65,6 +66,12 @@
     if (target === null || total === 0) return;
     e.preventDefault();
     const index = rowAt(Math.max(0, Math.min(total - 1, target)));
+    if (e.shiftKey) {
+      void repo.selectRange(index, filtered);
+      reveal(index, false);
+      return;
+    }
+    repo.multi.clear();
     void repo.select(index);
     reveal(index, false);
   }
@@ -91,15 +98,27 @@
       {@const row = repo.row(i)}
       <div
         class="row"
-        class:selected={repo.selectedIndex === i}
+        class:selected={repo.multi.size ? repo.multi.has(i) : repo.selectedIndex === i}
         role="option"
         tabindex="-1"
-        aria-selected={repo.selectedIndex === i}
+        aria-selected={repo.multi.size ? repo.multi.has(i) : repo.selectedIndex === i}
         style:top="{p * ROW}px"
-        onmousedown={() => void repo.select(i)}
+        onmousedown={(e) => {
+          // Right-click on a selected commit keeps the selection for its menu.
+          if (e.button === 2 && repo.multi.has(i)) return;
+          if (e.button === 0 && (isMac ? e.metaKey : e.ctrlKey)) void repo.toggleSelect(i);
+          else if (e.button === 0 && e.shiftKey) {
+            e.preventDefault();
+            void repo.selectRange(i, filtered);
+          } else {
+            repo.multi.clear();
+            void repo.select(i);
+          }
+        }}
         oncontextmenu={(e) => {
           e.preventDefault();
-          if (row) commitMenu(repo, row);
+          if (repo.multi.size > 1 && repo.multi.has(i)) commitsMenu(repo, repo.selectedRows);
+          else if (row) commitMenu(repo, row);
         }}
       >
         {#if row}
