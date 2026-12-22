@@ -1,7 +1,7 @@
 <script lang="ts">
   import { REVEAL_LABEL } from '../platform';
   import { fileEntries, openResolver } from '../repo/history';
-  import { lfsPatternFor, lfsTrack } from '../repo/linked';
+  import { lfsLockEntries, lfsPatternFor, lfsTrack } from '../repo/linked';
   // Local Changes: unstaged files over staged files and the commit box on the left, the
   // selected file's diff on the right. Double-click (or Enter) moves a file across; hunk and
   // line buttons in the diff stage, unstage or discard parts of it.
@@ -138,6 +138,8 @@
         entries.push('separator', { label: `Track “${pattern}” with Git LFS…`, action: () => void lfsTrack(repo, pattern) });
       }
     }
+    const locks = f.status === 'untracked' ? [] : lfsLockEntries(repo, f.path);
+    if (locks.length) entries.push('separator', ...locks);
     if (f.status !== 'untracked' && f.status !== 'added' && f.status !== 'deleted') {
       entries.push('separator', ...fileEntries(repo, f.path, null));
     }

@@ -62,7 +62,25 @@ impl Git {
 
     /// The same git with extra environment variables.
     pub fn with_env(mut self, env: Vec<(String, String)>) -> Self {
-        self.env = env;
+        self.env.extend(env);
+        self
+    }
+
+    /// The same git with a config setting for every command it runs (like `git -c`, through
+    /// `GIT_CONFIG_COUNT`, so it stays out of the arguments).
+    pub fn with_config(mut self, key: &str, value: &str) -> Self {
+        let n = self
+            .env
+            .iter()
+            .find(|(k, _)| k == "GIT_CONFIG_COUNT")
+            .and_then(|(_, v)| v.parse::<usize>().ok())
+            .unwrap_or(0);
+        self.env.retain(|(k, _)| k != "GIT_CONFIG_COUNT");
+        self.env.extend([
+            (format!("GIT_CONFIG_KEY_{n}"), key.to_owned()),
+            (format!("GIT_CONFIG_VALUE_{n}"), value.to_owned()),
+            ("GIT_CONFIG_COUNT".to_owned(), (n + 1).to_string()),
+        ]);
         self
     }
 
@@ -149,16 +167,30 @@ impl Git {
         }))
     }
 
-    /// `git clone --progress <url> <dest>`, reporting each progress line.
-    pub fn clone_repo(&self, url: &str, dest: &Path, mut progress: impl FnMut(&str)) -> Result<()> {
-        let dest = dest.to_string_lossy();
+    /// `git clone --progress <url> <dest>`, reporting each progress line. With
+    /// `submodules`, its submodules are cloned too (`Some(true)`: all levels).
+    pub fn clone_repo(
+        &self,
+        url: &str,
+        dest: &Path,
+        submodules: Option<bool>,
+        mut progress: impl FnMut(&str),
+    ) -> Result<()> {
+        let to = dest.to_string_lossy();
         self.run_progress(
             None,
-            &["clone", "--progress", "--", url, &dest],
+            &["clone", "--progress", "--", url, &to],
             &mut progress,
             &mut |_| {},
-        )
-        .map(drop)
+        )?;
+        if let Some(recursive) = submodules {
+            let mut args = vec!["submodule", "update", "--init", "--progress"];
+            if recursive {
+                args.push("--recursive");
+            }
+            self.run_progress(Some(dest), &args, &mut progress, &mut |_| {})?;
+        }
+        Ok(())
     }
 }
 
@@ -361,6 +393,24 @@ pub fn clone_dir_name(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn config_through_the_environment() {
+        let g = Git::default()
+            .with_config("submodule.recurse", "true")
+            .with_env(vec![("A".into(), "1".into())])
+            .with_config("core.quotePath", "false");
+        let get = |k: &str| g.env.iter().find(|(x, _)| x == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("GIT_CONFIG_COUNT"), Some("2"));
+        assert_eq!(
+            (get("GIT_CONFIG_KEY_0"), get("GIT_CONFIG_VALUE_0")),
+            (Some("submodule.recurse"), Some("true"))
+        );
+        assert_eq!(get("GIT_CONFIG_KEY_1"), Some("core.quotePath"));
+        assert_eq!(get("A"), Some("1"));
+    }
+
     use super::clone_dir_name;
 
     #[test]

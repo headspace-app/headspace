@@ -25,7 +25,7 @@ pub(crate) fn context(
             "This repository has no working copy.".into(),
         ));
     }
-    let git = Git::new(config.settings().git.executable.as_deref());
+    let git = config.git();
     Ok((info.path, !info.head.unborn, git))
 }
 

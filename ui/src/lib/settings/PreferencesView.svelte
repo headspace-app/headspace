@@ -14,7 +14,7 @@
   import { CONTEXT_STEPS, diffPrefs, saveDiffPrefs, type DiffPrefs } from '../diff/prefs.svelte';
   import * as ipc from '../ipc';
   import { DEFAULT_TERMINAL, isMac, platform, TERMINALS } from '../platform';
-  import { settings, type Settings, type ThemeSetting } from '../settings.svelte';
+  import { defaultSubmodules, settings, type Settings, type SubmoduleSettings, type ThemeSetting } from '../settings.svelte';
   import { BASE_FONT_SIZE } from '../theme';
 
 
@@ -114,6 +114,10 @@
   }
 
   const shortcuts = $derived(settings.current.shortcuts ?? {});
+  const submodules = $derived({ ...defaultSubmodules(), ...settings.current.git?.submodules });
+  function setSubmodules(change: Partial<SubmoduleSettings>) {
+    void update((s) => (s.git = { ...s.git, submodules: { ...defaultSubmodules(), ...s.git?.submodules, ...change } }));
+  }
 
   // ---- Shortcut files: the changes from the defaults, to take to another computer.
   async function exportShortcuts() {
@@ -226,6 +230,16 @@
         <input type="text" bind:value={gitPath} onchange={() => void update((s) => (s.git = { ...s.git, executable: gitPath.trim() || null }))} placeholder="git (found on PATH)" spellcheck="false" />
         <span class="hint">Leave empty to use the git on your PATH. Takes effect for new operations.</span>
       </label>
+      <div class="field">
+        <span class="legend">Submodules</span>
+        <label class="check"
+          ><input type="checkbox" checked={submodules.follow} onchange={(e) => setSubmodules({ follow: e.currentTarget.checked })} /> Keep submodules in step: cloning, pulling and switching branches also update them</label
+        >
+        <label class="check"
+          ><input type="checkbox" checked={submodules.recursive} onchange={(e) => setSubmodules({ recursive: e.currentTarget.checked })} /> Include nested submodules (submodules of submodules)</label
+        >
+        <span class="hint">Without the first, submodules change only with Update Submodules in the sidebar. The second sets how deep Update Submodules and cloning go; pulling and switching follow git's own setting.</span>
+      </div>
     {:else if section === 'diff'}
       <h3>Diff</h3>
       <p class="hint">Also changed with the buttons above each diff.</p>

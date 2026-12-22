@@ -8,11 +8,21 @@ export interface Settings {
   schema_version: number;
   general: { auto_fetch_minutes: number; check_updates: boolean };
   appearance: { theme: ThemeSetting; font_size: number };
-  git: { executable?: string | null };
+  git: { executable?: string | null; submodules?: SubmoduleSettings };
   tools: { terminal: string };
   /** Shortcuts changed from the defaults: command id → accelerator, '' for none. */
   shortcuts: Record<string, string>;
 }
+
+/** How far Headspace goes into submodules (see crates/config/src/settings.rs). */
+export interface SubmoduleSettings {
+  /** Update and clone submodules of submodules too. */
+  recursive: boolean;
+  /** Clone, pull, checkout and switch update submodules (`submodule.recurse`). */
+  follow: boolean;
+}
+
+export const defaultSubmodules = (): SubmoduleSettings => ({ recursive: true, follow: false });
 
 export const defaultSettings = (): Settings => ({
   schema_version: 1,

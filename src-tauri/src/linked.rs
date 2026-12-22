@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use headspace_git::{FlowConfig, FlowKind, FlowOutcome, LfsInfo, WorktreeCheckout};
+use headspace_git::{FlowConfig, FlowKind, FlowOutcome, LfsInfo, LfsLock, WorktreeCheckout};
 use tauri::State;
 use tauri::ipc::Channel;
 
@@ -15,7 +15,8 @@ use crate::working::context;
 
 // ---- Submodules
 
-/// Clone and check out submodules (all, or the one at `path`) at their recorded commits.
+/// Clone and check out submodules (all, or the one at `path`) at their recorded commits, as
+/// deep as Preferences says.
 #[tauri::command]
 pub async fn repo_submodule_update(
     repos: State<'_, Repos>,
@@ -25,8 +26,9 @@ pub async fn repo_submodule_update(
     path: Option<String>,
     progress: Channel<String>,
 ) -> CmdResult {
+    let recursive = config.settings().git.submodules.recursive;
     network(&repos, &config, &askpass, id, progress, move |g, d, p| {
-        g.submodule_update(d, path.as_deref(), p)
+        g.submodule_update(d, path.as_deref(), recursive, p)
     })
     .await
 }
@@ -179,6 +181,44 @@ pub async fn repo_lfs_pull(
     .await
 }
 
+/// The file locks on the LFS server (it may ask for credentials).
+#[tauri::command]
+pub async fn repo_lfs_locks(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    askpass: State<'_, Arc<Askpass>>,
+    id: u32,
+    progress: Channel<String>,
+) -> CmdResult<Vec<LfsLock>> {
+    network(&repos, &config, &askpass, id, progress, |g, d, _| {
+        g.lfs_locks(d)
+    })
+    .await
+}
+
+/// Lock (`lock: true`) or unlock a file on the LFS server; `force` breaks another's lock.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn repo_lfs_lock(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    askpass: State<'_, Arc<Askpass>>,
+    id: u32,
+    path: String,
+    lock: bool,
+    force: bool,
+    progress: Channel<String>,
+) -> CmdResult {
+    network(&repos, &config, &askpass, id, progress, move |g, d, _| {
+        if lock {
+            g.lfs_lock(d, &path)
+        } else {
+            g.lfs_unlock(d, &path, force)
+        }
+    })
+    .await
+}
+
 /// Track (or with `track: false`, untrack) a pattern; .gitattributes is staged.
 #[tauri::command]
 pub async fn repo_lfs_track(
@@ -236,10 +276,11 @@ pub async fn repo_flow_start(
     id: u32,
     kind: FlowKind,
     name: String,
+    base: Option<String>,
 ) -> CmdResult<String> {
     let flow = flow_of(&repos, id).await?;
     local(&repos, &config, id, move |g, d| {
-        g.flow_start(d, &flow, kind, &name)
+        g.flow_start(d, &flow, kind, &name, base.as_deref())
     })
     .await
 }

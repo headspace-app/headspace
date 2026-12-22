@@ -1,7 +1,7 @@
 <script lang="ts">
   // Repository sidebar: the working copy's changes, local branches, Remotes (each remote
   // collapsible, with its branches), tags, stashes, submodules, worktrees and Git LFS
-  // patterns. Clicking a ref
+  // patterns and locked files. Clicking a ref
   // selects its commit in the list. The toolbar search filters the refs.
   import {
     Archive,
@@ -17,6 +17,7 @@
     Ellipsis,
     HardDrive,
     Layers,
+    Lock,
     Package,
     Pin,
     Tag,
@@ -25,6 +26,7 @@
   import type { Component, Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import type { BranchRef, PullSummary, RemoteBranch, Stash } from '../ipc';
+  import { relativeTime } from '../format';
   import PullIcon from '../pulls/PullIcon.svelte';
   import { confirmDanger } from '../ui/confirm';
   import { popup } from '../ui/menu';
@@ -74,6 +76,7 @@
   const submodules = $derived((repo.refs?.submodules ?? []).filter((s) => match(s.name)));
   const worktrees = $derived((repo.refs?.worktrees ?? []).filter((w) => match(`${w.name} ${w.branch ?? ''}`)));
   const lfsPatterns = $derived((repo.lfs?.patterns ?? []).filter(match));
+  const lfsLocks = $derived((repo.lfsLocks ?? []).filter((l) => match(l.path)));
   const bare = $derived(repo.info.bare);
 
   /** Open a menu under a section header's button. */
@@ -407,10 +410,18 @@
   {/snippet}
   {@render section('worktrees', 'Worktrees', worktrees.length, wtBody, wtActions)}
 
-  {#if lfsPatterns.length}
+  {#if lfsPatterns.length || lfsLocks.length}
     {#snippet lfsBody()}
       {#each lfsPatterns as p (p)}
         {@render item(0, HardDrive, p, null, { title: `${p}: stored with Git LFS`, onclick: () => {}, oncontext: () => linked.lfsPatternMenu(repo, p) })}
+      {/each}
+      {#each lfsLocks as l (l.id)}
+        {@render item(0, Lock, l.path, null, {
+          hint: l.mine ? 'you' : l.owner,
+          title: `${l.path}: locked by ${l.mine ? 'you' : l.owner || 'someone'}${l.lockedAt ? `, ${relativeTime(l.lockedAt)}` : ''}`,
+          onclick: () => {},
+          oncontext: () => linked.lfsLockMenu(repo, l),
+        })}
       {/each}
     {/snippet}
     {#snippet lfsActions()}

@@ -15,7 +15,7 @@ pub use accounts::{Account, Accounts, Provider};
 pub use atomic::write_atomic;
 pub use settings::{
     AppearanceSettings, GeneralSettings, GitSettings, LoadedSettings, SETTINGS_SCHEMA_VERSION,
-    Settings, Theme,
+    Settings, SubmoduleSettings, Theme,
 };
 pub use state::{
     AppState, BranchPrefs, Folder, Library, LibraryRepo, MAX_RECENT, STATE_VERSION, Workspace,

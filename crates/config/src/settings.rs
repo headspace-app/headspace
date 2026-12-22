@@ -86,6 +86,28 @@ pub struct GitSettings {
     /// `git` executable to run; `None` finds it on `PATH`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub executable: Option<String>,
+    pub submodules: SubmoduleSettings,
+}
+
+/// How far Headspace goes into submodules.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SubmoduleSettings {
+    /// Updating and cloning also go into submodules of submodules (all levels); otherwise
+    /// only the repository's own submodules.
+    pub recursive: bool,
+    /// Cloning, pulling, checking out and switching branches also update submodules
+    /// (`submodule.recurse`); otherwise they are updated only when asked.
+    pub follow: bool,
+}
+
+impl Default for SubmoduleSettings {
+    fn default() -> Self {
+        Self {
+            recursive: true,
+            follow: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -25,9 +25,18 @@ impl Git {
     // ---- Submodules
 
     /// Clone missing submodules and check all of them (or the one at `path`) out at the
-    /// commits the repository records, recursively.
-    pub fn submodule_update(&self, dir: &Path, path: Option<&str>, p: Progress) -> Result<()> {
-        let mut args = vec!["submodule", "update", "--init", "--recursive", "--progress"];
+    /// commits the repository records; `recursive` also goes into their submodules.
+    pub fn submodule_update(
+        &self,
+        dir: &Path,
+        path: Option<&str>,
+        recursive: bool,
+        p: Progress,
+    ) -> Result<()> {
+        let mut args = vec!["submodule", "update", "--init", "--progress"];
+        if recursive {
+            args.push("--recursive");
+        }
         if let Some(path) = path {
             args.extend(["--", arg(path, "submodule path")?]);
         }

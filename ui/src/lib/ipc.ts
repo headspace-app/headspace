@@ -886,6 +886,20 @@ export interface LfsInfo {
 export const repoLfsInfo = (id: RepoId) => invoke<LfsInfo>('repo_lfs_info', { id });
 export const repoLfsInstall = (id: RepoId) => invoke<void>('repo_lfs_install', { id });
 export const repoLfsPull = (id: RepoId, onProgress: (l: string) => void) => invoke<void>('repo_lfs_pull', { id, progress: channel(onProgress) });
+
+/** A file locked on the LFS server. */
+export interface LfsLock {
+  id: string;
+  path: string;
+  owner: string;
+  lockedAt: number;
+  /** Yours; null when the server can't tell. */
+  mine: boolean | null;
+}
+export const repoLfsLocks = (id: RepoId, onProgress: (l: string) => void = () => {}) =>
+  invoke<LfsLock[]>('repo_lfs_locks', { id, progress: channel(onProgress) });
+export const repoLfsLock = (id: RepoId, path: string, lock: boolean, force: boolean, onProgress: (l: string) => void) =>
+  invoke<void>('repo_lfs_lock', { id, path, lock, force, progress: channel(onProgress) });
 export const repoLfsTrack = (id: RepoId, pattern: string, track: boolean) => invoke<void>('repo_lfs_track', { id, pattern, track });
 
 export interface FlowConfig {
@@ -894,13 +908,17 @@ export interface FlowConfig {
   feature: string;
   release: string;
   hotfix: string;
+  bugfix: string;
+  support: string;
   versionTag: string;
 }
-export type FlowKind = 'feature' | 'release' | 'hotfix';
+export type FlowKind = 'feature' | 'bugfix' | 'release' | 'hotfix' | 'support';
 export type FlowOutcome = { kind: 'done' } | { kind: 'conflicts'; remaining: string };
 
 export const repoFlowConfig = (id: RepoId) => invoke<FlowConfig | null>('repo_flow_config', { id });
 export const repoFlowInit = (id: RepoId, flow: FlowConfig) => invoke<void>('repo_flow_init', { id, flow });
-export const repoFlowStart = (id: RepoId, kind: FlowKind, name: string) => invoke<string>('repo_flow_start', { id, kind, name });
+/** `base`: where a support branch starts (a tag or commit). */
+export const repoFlowStart = (id: RepoId, kind: FlowKind, name: string, base: string | null = null) =>
+  invoke<string>('repo_flow_start', { id, kind, name, base });
 export const repoFlowFinish = (id: RepoId, kind: FlowKind, name: string, tagMessage: string | null, keep: boolean) =>
   invoke<FlowOutcome>('repo_flow_finish', { id, kind, name, tagMessage, keep });

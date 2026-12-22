@@ -1,7 +1,7 @@
 // Submodules, worktrees, Git LFS and git flow: their dialogs, actions and context menus.
 import { writeText } from '../clipboard';
 import * as ipc from '../ipc';
-import type { BranchRef, FlowConfig, FlowKind, Submodule, Worktree } from '../ipc';
+import type { BranchRef, FlowConfig, FlowKind, LfsLock, Submodule, Worktree } from '../ipc';
 import { confirmAction, confirmDanger } from '../ui/confirm';
 import { form } from '../ui/form.svelte';
 import { popup, type MenuEntry } from '../ui/menu';
@@ -223,6 +223,32 @@ export function lfsPull(repo: RepoTab) {
   return repo.network('Downloading Git LFS files…', (p) => ipc.repoLfsPull(repo.id, p));
 }
 
+/** Lock or unlock a file on the LFS server. Another's lock is broken only when `force`. */
+export async function lfsSetLock(repo: RepoTab, path: string, lock: boolean, force = false) {
+  if (force) {
+    const l = repo.lockOf(path);
+    const who = l?.owner ? ` by ${l.owner}` : '';
+    if (!(await confirmAction(`Break the lock on “${path}”${who}? They may lose work if they are changing it.`, 'Break Lock'))) return;
+  }
+  const what = lock ? `Locking ${path}…` : `Unlocking ${path}…`;
+  const ok = await repo.network(what, (p) => ipc.repoLfsLock(repo.id, path, lock, force, p));
+  if (ok) await repo.loadLfsLocks();
+}
+
+/** Lock entries for a file's menu (when the repository uses Git LFS). */
+export function lfsLockEntries(repo: RepoTab, path: string): MenuEntry[] {
+  if (!repo.lfs?.version || !repo.lfs.patterns.length) return [];
+  const l = repo.lockOf(path);
+  const idle = !repo.busy;
+  if (!l) return [{ label: 'Lock File (Git LFS)', enabled: idle, action: () => void lfsSetLock(repo, path, true) }];
+  if (l.mine !== false) return [{ label: 'Unlock File', enabled: idle, action: () => void lfsSetLock(repo, path, false) }];
+  return [{ label: `Break ${l.owner || 'Another User'}'s Lock…`, enabled: idle, action: () => void lfsSetLock(repo, path, false, true) }];
+}
+
+export function lfsLockMenu(repo: RepoTab, l: LfsLock) {
+  void popup([...lfsLockEntries(repo, l.path), 'separator', { label: 'Copy Path', action: () => void writeText(l.path) }]);
+}
+
 export function lfsPatternMenu(repo: RepoTab, pattern: string) {
   void popup([
     { label: 'Untrack…', enabled: !repo.busy, action: () => void lfsUntrack(repo, pattern) },
@@ -235,6 +261,14 @@ export function lfsMenu(repo: RepoTab, at?: { x: number; y: number }) {
     [
       { label: 'Track Pattern…', enabled: !repo.busy, action: () => void lfsTrack(repo) },
       { label: 'Download LFS Files (git lfs pull)', enabled: !repo.busy, action: () => void lfsPull(repo) },
+      {
+        label: repo.lfsLocks === null ? 'Show Locked Files' : 'Refresh Locked Files',
+        enabled: !repo.busy,
+        action: async () => {
+          if (!(await repo.network('Reading locked files…', async () => void (await repo.loadLfsLocks())))) return;
+          if (repo.lfsLocksError) repo.notice = `Could not read the locks: ${repo.lfsLocksError}`;
+        },
+      },
       { label: 'Set Up Git LFS Hooks Here', enabled: !repo.busy, action: () => void repo.run(() => ipc.repoLfsInstall(repo.id), false) },
     ],
     at,
@@ -250,12 +284,13 @@ export function lfsPatternFor(path: string): string {
 
 // ---- Git flow
 
-const KIND_LABELS: Record<FlowKind, string> = { feature: 'Feature', release: 'Release', hotfix: 'Hotfix' };
+const KIND_LABELS: Record<FlowKind, string> = { feature: 'Feature', bugfix: 'Bugfix', release: 'Release', hotfix: 'Hotfix', support: 'Support Branch' };
+const KINDS: FlowKind[] = ['feature', 'bugfix', 'release', 'hotfix', 'support'];
 
 /** The kind and name of a flow branch, if it is one. */
 export function flowBranch(flow: FlowConfig | null, branch: string): { kind: FlowKind; name: string } | null {
   if (!flow) return null;
-  for (const kind of ['feature', 'release', 'hotfix'] as FlowKind[]) {
+  for (const kind of KINDS) {
     const prefix = flow[kind];
     if (prefix && branch.startsWith(prefix) && branch.length > prefix.length) return { kind, name: branch.slice(prefix.length) };
   }
@@ -271,7 +306,7 @@ async function flowInit(repo: RepoTab) {
   const main = ['main', 'master'].find((b) => names.includes(b)) ?? names[0];
   const v = await form({
     title: 'Set Up Git Flow',
-    message: 'Git flow keeps releases on a production branch and integrates work on a development branch, with feature, release and hotfix branches. Settings are saved in this repository (the same ones the git-flow tools use).',
+    message: 'Git flow keeps releases on a production branch and integrates work on a development branch, with feature, bugfix, release, hotfix and support branches. Settings are saved in this repository (the same ones the git-flow tools use).',
     ok: 'Set Up',
     fields: [
       { kind: 'select', key: 'main', label: 'Production branch', value: main, options: names.map((b) => ({ value: b, label: b })) },
@@ -279,6 +314,8 @@ async function flowInit(repo: RepoTab) {
       { kind: 'text', key: 'feature', label: 'Feature prefix', value: 'feature/', required: true, mono: true },
       { kind: 'text', key: 'release', label: 'Release prefix', value: 'release/', required: true, mono: true },
       { kind: 'text', key: 'hotfix', label: 'Hotfix prefix', value: 'hotfix/', required: true, mono: true },
+      { kind: 'text', key: 'bugfix', label: 'Bugfix prefix', value: 'bugfix/', required: true, mono: true },
+      { kind: 'text', key: 'support', label: 'Support prefix', value: 'support/', required: true, mono: true },
       { kind: 'text', key: 'versionTag', label: 'Version tag prefix', value: '', mono: true, placeholder: 'Optional, e.g. v' },
     ],
     validate: (x) => (x.main === String(x.develop).trim() ? 'The production and development branches must differ.' : refNameProblem(String(x.develop))),
@@ -290,6 +327,8 @@ async function flowInit(repo: RepoTab) {
     feature: String(v.feature).trim(),
     release: String(v.release).trim(),
     hotfix: String(v.hotfix).trim(),
+    bugfix: String(v.bugfix).trim(),
+    support: String(v.support).trim(),
     versionTag: String(v.versionTag).trim(),
   };
   const ok = await repo.run(() => ipc.repoFlowInit(repo.id, flow), true);
@@ -299,23 +338,59 @@ async function flowInit(repo: RepoTab) {
 export async function flowStart(repo: RepoTab, kind: FlowKind) {
   const flow = repo.flow;
   if (!flow) return;
+  const named = kind === 'feature' || kind === 'bugfix';
+  if (kind === 'support') {
+    // From a release's tag (newest first), or any branch or commit.
+    const tags = [...(repo.refs?.tags ?? [])].reverse().map((t) => t.name);
+    const v = await form({
+      title: 'Start Support Branch',
+      message: `A support branch maintains an old release: “${flow.support}<version>” starts from that release's tag and stays (it isn't finished).`,
+      ok: 'Start',
+      fields: [
+        { kind: 'text', key: 'name', label: 'Version', required: true, mono: true, placeholder: '1.x' },
+        { kind: 'text', key: 'base', label: 'Start from', value: tags[0] ?? flow.main, required: true, mono: true, placeholder: 'A tag, branch or commit' },
+      ],
+      validate: (x) => refNameProblem(`${flow.support}${String(x.name ?? '').trim()}`),
+    });
+    if (v) await repo.run(() => ipc.repoFlowStart(repo.id, kind, String(v.name).trim(), String(v.base).trim()), true);
+    return;
+  }
   const from = kind === 'hotfix' ? flow.main : flow.develop;
   const v = await form({
     title: `Start ${KIND_LABELS[kind]}`,
     message: `Creates “${flow[kind]}<name>” from “${from}” and checks it out.`,
     ok: 'Start',
-    fields: [{ kind: 'text', key: 'name', label: kind === 'feature' ? 'Name' : 'Version', required: true, mono: true, placeholder: kind === 'feature' ? 'login-page' : '1.2.0' }],
+    fields: [{ kind: 'text', key: 'name', label: named ? 'Name' : 'Version', required: true, mono: true, placeholder: named ? (kind === 'bugfix' ? 'crash-on-save' : 'login-page') : '1.2.0' }],
     validate: (x) => refNameProblem(`${flow[kind]}${String(x.name ?? '').trim()}`),
   });
   if (v) await repo.run(() => ipc.repoFlowStart(repo.id, kind, String(v.name).trim()), true);
+}
+
+/** The release branches in progress (a hotfix goes back into one of them, not develop). */
+function openReleases(repo: RepoTab): string[] {
+  const p = repo.flow?.release;
+  return p ? (repo.refs?.branches ?? []).filter((b) => b.name.startsWith(p) && b.name.length > p.length).map((b) => b.name) : [];
+}
+
+/** Where finishing merges a flow branch, in words. */
+export function finishTarget(flow: FlowConfig, kind: FlowKind, name: string, releases: string[]): string {
+  if (kind === 'feature' || kind === 'bugfix') return `“${flow.develop}”`;
+  const back =
+    kind === 'hotfix' && releases.length === 1
+      ? `the release in progress, “${releases[0]}” (it brings the fix to “${flow.develop}” when it is finished)`
+      : kind === 'hotfix' && releases.length > 1
+        ? `the most recently changed release branch (${releases.map((r) => `“${r}”`).join(', ')})`
+        : `“${flow.develop}”`;
+  return `“${flow.main}” (tagged ${flow.versionTag}${name}), then into ${back}`;
 }
 
 export async function flowFinish(repo: RepoTab, kind: FlowKind, name: string) {
   const flow = repo.flow;
   if (!flow) return;
   const branch = `${flow[kind]}${name}`;
-  const tagged = kind !== 'feature';
-  const into = tagged ? `“${flow.main}” (tagged ${flow.versionTag}${name}), then into “${flow.develop}”` : `“${flow.develop}”`;
+  if (kind === 'support') return;
+  const tagged = kind === 'release' || kind === 'hotfix';
+  const into = finishTarget(flow, kind, name, openReleases(repo));
   const v = await form({
     title: `Finish ${KIND_LABELS[kind]} “${name}”`,
     message: `Merges “${branch}” into ${into}, each with a merge commit.`,
@@ -342,11 +417,14 @@ export function flowMenuEntries(repo: RepoTab): MenuEntry[] {
   const idle = !repo.busy && !repo.operation;
   if (!repo.flow) return [{ label: 'Set Up Git Flow…', enabled: idle, action: () => void flowInit(repo) }];
   const current = repo.info.head.detached ? null : repo.info.head.branch;
-  const open = (repo.refs?.branches ?? []).map((b) => ({ b, f: flowBranch(repo.flow, b.name) })).filter((x) => x.f);
+  // Support branches stay: they have nothing to finish.
+  const open = (repo.refs?.branches ?? []).map((b) => ({ b, f: flowBranch(repo.flow, b.name) })).filter((x) => x.f && x.f.kind !== 'support');
   return [
     { label: 'Start Feature…', enabled: idle, action: () => void flowStart(repo, 'feature') },
+    { label: 'Start Bugfix…', enabled: idle, action: () => void flowStart(repo, 'bugfix') },
     { label: 'Start Release…', enabled: idle, action: () => void flowStart(repo, 'release') },
     { label: 'Start Hotfix…', enabled: idle, action: () => void flowStart(repo, 'hotfix') },
+    { label: 'Start Support Branch…', enabled: idle, action: () => void flowStart(repo, 'support') },
     ...(open.length
       ? [
           'separator' as const,
@@ -368,6 +446,6 @@ export function flowMenu(repo: RepoTab, at?: { x: number; y: number }) {
 /** Extra branch context-menu entries for flow branches. */
 export function flowBranchEntries(repo: RepoTab, b: BranchRef): MenuEntry[] {
   const f = flowBranch(repo.flow, b.name);
-  if (!f) return [];
+  if (!f || f.kind === 'support') return [];
   return [{ label: `Finish ${KIND_LABELS[f.kind]} “${f.name}”…`, enabled: !repo.busy && !repo.operation, action: () => void flowFinish(repo, f.kind, f.name) }];
 }

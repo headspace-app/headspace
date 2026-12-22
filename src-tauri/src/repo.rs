@@ -322,13 +322,15 @@ pub async fn repo_clone(
             dest.display()
         )));
     }
-    let git = cli::Git::new(config.settings().git.executable.as_deref());
+    let git = config.git();
+    let subs = &config.settings().git.submodules;
+    let submodules = subs.follow.then_some(subs.recursive);
     let askpass = askpass.inner().clone();
     blocking(move || {
         // Private repositories may ask for credentials.
         let prompts = crate::askpass::Session::start(askpass)?;
         let git = git.with_env(prompts.env());
-        git.clone_repo(url.trim(), &dest, |line| {
+        git.clone_repo(url.trim(), &dest, submodules, |line| {
             let _ = progress.send(line.to_owned());
         })?;
         Ok(dest.to_string_lossy().into_owned())

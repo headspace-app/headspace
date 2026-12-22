@@ -119,6 +119,7 @@ fn submodules_add_update_and_remove() {
     g.submodule_update(
         &c,
         None,
+        true,
         Progress {
             line: &mut line,
             started: &mut started,
@@ -247,7 +248,9 @@ fn git_flow_features_and_releases() {
     assert!(git(d, &["branch", "--list", "develop"]).contains("develop"));
 
     // Feature: from develop, merged back with a merge commit, branch deleted.
-    let b = g.flow_start(d, &c, FlowKind::Feature, "login").unwrap();
+    let b = g
+        .flow_start(d, &c, FlowKind::Feature, "login", None)
+        .unwrap();
     assert_eq!(b, "feature/login");
     commit(d, "login.txt", "login\n", "add login");
     let out = g
@@ -263,7 +266,8 @@ fn git_flow_features_and_releases() {
     );
 
     // Release: from develop, into main (tagged) and back into develop.
-    g.flow_start(d, &c, FlowKind::Release, "1.0.0").unwrap();
+    g.flow_start(d, &c, FlowKind::Release, "1.0.0", None)
+        .unwrap();
     commit(d, "VERSION", "1.0.0\n", "bump");
     let out = g
         .flow_finish(
@@ -281,7 +285,8 @@ fn git_flow_features_and_releases() {
     assert_eq!(git(d, &["show", "develop:VERSION"]), "1.0.0\n");
 
     // Hotfix: from main; a conflict going into develop stops with what's left.
-    g.flow_start(d, &c, FlowKind::Hotfix, "1.0.1").unwrap();
+    g.flow_start(d, &c, FlowKind::Hotfix, "1.0.1", None)
+        .unwrap();
     commit(d, "VERSION", "1.0.1\n", "fix");
     git(d, &["switch", "-q", "develop"]);
     commit(d, "VERSION", "1.1.0-dev\n", "next");
@@ -301,6 +306,59 @@ fn git_flow_features_and_releases() {
         g.flow_finish(d, &c, FlowKind::Hotfix, "1.0.1", None, true)
             .is_err()
     );
+}
+
+#[test]
+fn git_flow_bugfix_support_and_hotfix_into_release() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    let c = FlowConfig::defaults("main");
+    g.flow_init(d, &c).unwrap();
+    let read = Repository::open(d).unwrap().flow_config().unwrap().unwrap();
+    assert_eq!(
+        (read.bugfix.as_str(), read.support.as_str()),
+        ("bugfix/", "support/")
+    );
+
+    // Bugfix: like a feature.
+    assert_eq!(
+        g.flow_start(d, &c, FlowKind::Bugfix, "crash", None)
+            .unwrap(),
+        "bugfix/crash"
+    );
+    commit(d, "crash.txt", "fixed\n", "fix crash");
+    g.flow_finish(d, &c, FlowKind::Bugfix, "crash", None, false)
+        .unwrap();
+    assert_eq!(git(d, &["show", "develop:crash.txt"]), "fixed\n");
+
+    // Support: from a tag; needs one; can't be finished.
+    git(d, &["tag", "1.0", "main"]);
+    assert!(g.flow_start(d, &c, FlowKind::Support, "1.x", None).is_err());
+    assert_eq!(
+        g.flow_start(d, &c, FlowKind::Support, "1.x", Some("1.0"))
+            .unwrap(),
+        "support/1.x"
+    );
+    assert!(
+        g.flow_finish(d, &c, FlowKind::Support, "1.x", None, true)
+            .is_err()
+    );
+
+    // A hotfix finished during a release goes into the release, not develop.
+    git(d, &["switch", "-q", "develop"]);
+    g.flow_start(d, &c, FlowKind::Release, "2.0", None).unwrap();
+    assert_eq!(g.flow_open_release(d, &c).as_deref(), Some("release/2.0"));
+    g.flow_start(d, &c, FlowKind::Hotfix, "1.0.1", None)
+        .unwrap();
+    commit(d, "hot.txt", "hot\n", "hotfix");
+    let out = g
+        .flow_finish(d, &c, FlowKind::Hotfix, "1.0.1", None, false)
+        .unwrap();
+    assert!(matches!(out, FlowOutcome::Done));
+    assert_eq!(git(d, &["show", "release/2.0:hot.txt"]), "hot\n");
+    assert_eq!(git(d, &["show", "main:hot.txt"]), "hot\n");
+    assert!(!git(d, &["ls-tree", "--name-only", "develop"]).contains("hot.txt"));
 }
 
 #[test]

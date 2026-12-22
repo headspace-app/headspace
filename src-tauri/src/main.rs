@@ -147,6 +147,8 @@ fn main() {
             linked::repo_lfs_info,
             linked::repo_lfs_install,
             linked::repo_lfs_pull,
+            linked::repo_lfs_locks,
+            linked::repo_lfs_lock,
             linked::repo_lfs_track,
             linked::repo_flow_config,
             linked::repo_flow_init,

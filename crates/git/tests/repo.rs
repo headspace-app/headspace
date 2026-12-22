@@ -216,7 +216,7 @@ fn clone_local_repository() {
     let target = dest.path().join("copy");
     let mut lines = 0;
     cli::Git::default()
-        .clone_repo(src.path().to_str().unwrap(), &target, |_| lines += 1)
+        .clone_repo(src.path().to_str().unwrap(), &target, None, |_| lines += 1)
         .unwrap();
     let mut repo = Repository::open(&target).unwrap();
     let refs = repo.refs().unwrap();
@@ -232,7 +232,7 @@ fn clone_local_repository() {
     assert!(lines > 0);
 
     let err = cli::Git::default()
-        .clone_repo("/does/not/exist", &dest.path().join("x"), |_| {})
+        .clone_repo("/does/not/exist", &dest.path().join("x"), None, |_| {})
         .unwrap_err();
     assert!(!err.to_string().is_empty());
 }

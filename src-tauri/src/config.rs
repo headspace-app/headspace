@@ -18,6 +18,18 @@ impl AppConfig {
         self.settings.read().clone()
     }
 
+    /// The git to run in repositories: the executable from Preferences, and with "update
+    /// submodules along" on, `submodule.recurse` for checkout, switch and pull.
+    pub fn git(&self) -> headspace_git::cli::Git {
+        let s = self.settings.read();
+        let git = headspace_git::cli::Git::new(s.git.executable.as_deref());
+        if s.git.submodules.follow {
+            git.with_config("submodule.recurse", "true")
+        } else {
+            git
+        }
+    }
+
     pub fn load() -> Self {
         let paths = Paths::resolve();
         let LoadedSettings { settings, warning } = match &paths {

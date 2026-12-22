@@ -30,7 +30,7 @@ pub use diff::{DiffLine, DiffOptions, FileDiff, Hunk, LfsChange, LineKind, word_
 pub use flow::{FlowConfig, FlowKind, FlowOutcome};
 pub use history::{CommitSummary, Contributor, History, RefLabel, RefLabelKind, WEEKS};
 pub use inspect::{Blame, BlameCommit, BlameLine, BlamePrevious, FileRevision};
-pub use lfs::{LfsInfo, LfsPointer, lfs_pointer};
+pub use lfs::{LfsInfo, LfsLock, LfsPointer, lfs_pointer};
 pub use linked::{WorktreeCheckout, worktree_folder};
 pub use ops::{
     ConflictSides, MergeMode, Operation, Progress, PullMode, PullSource, PushOptions, SideChange,

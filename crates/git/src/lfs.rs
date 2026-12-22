@@ -1,13 +1,14 @@
-//! Git LFS: whether it's installed and used, the tracked patterns, pull, track and untrack
-//! (all through `git lfs`), and recognizing pointer files so diffs can describe them.
+//! Git LFS: whether it's installed and used, the tracked patterns, pull, track and untrack,
+//! file locks on the server (all through `git lfs`), and recognizing pointer files so diffs
+//! can describe them.
 
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::Result;
 use crate::cli::Git;
 use crate::ops::{Progress, arg};
+use crate::{Error, Result};
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +17,104 @@ pub struct LfsInfo {
     pub version: Option<String>,
     /// Patterns tracked by .gitattributes files (`*.psd`).
     pub patterns: Vec<String>,
+}
+
+/// A file locked on the LFS server, so others don't change it at the same time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsLock {
+    pub id: String,
+    pub path: String,
+    pub owner: String,
+    /// Seconds since the epoch; 0 when unknown.
+    pub locked_at: i64,
+    /// Locked by the signed-in user. `None` when the server can't tell.
+    pub mine: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct RawOwner {
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RawLock {
+    id: String,
+    path: String,
+    owner: Option<RawOwner>,
+    #[serde(default)]
+    locked_at: String,
+}
+
+#[derive(Deserialize)]
+struct RawVerified {
+    #[serde(default)]
+    ours: Vec<RawLock>,
+    #[serde(default)]
+    theirs: Vec<RawLock>,
+}
+
+impl RawLock {
+    fn lock(self, mine: Option<bool>) -> LfsLock {
+        LfsLock {
+            id: self.id,
+            path: self.path,
+            owner: self.owner.map(|o| o.name).unwrap_or_default(),
+            locked_at: rfc3339(&self.locked_at),
+            mine,
+        }
+    }
+}
+
+/// `2024-01-02T03:04:05Z` (fractions and offsets allowed) → seconds since the epoch, else 0.
+fn rfc3339(s: &str) -> i64 {
+    let n = |r: std::ops::Range<usize>| s.get(r).and_then(|t| t.parse::<i64>().ok());
+    let (Some(y), Some(m), Some(d), Some(hh), Some(mm), Some(ss)) =
+        (n(0..4), n(5..7), n(8..10), n(11..13), n(14..16), n(17..19))
+    else {
+        return 0;
+    };
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let mut t = days * 86_400 + hh * 3600 + mm * 60 + ss;
+    let rest = &s[19.min(s.len())..];
+    if let Some(i) = rest.find(['+', '-']) {
+        let o = &rest[i..];
+        if let (Some(oh), Some(om)) = (
+            o.get(1..3).and_then(|x| x.parse::<i64>().ok()),
+            o.get(4..6).and_then(|x| x.parse::<i64>().ok()),
+        ) {
+            let off = oh * 3600 + om * 60;
+            t += if o.starts_with('+') { -off } else { off };
+        }
+    }
+    t
+}
+
+/// `git lfs locks --verify --json` (ours and theirs) or `git lfs locks --json` (a list).
+pub(crate) fn parse_locks(json: &str) -> Result<Vec<LfsLock>> {
+    let bad =
+        |e: serde_json::Error| Error::Cli(format!("Unexpected answer from git lfs locks: {e}"));
+    let json = json.trim();
+    let mut out: Vec<LfsLock> = if json.starts_with('{') {
+        let v: RawVerified = serde_json::from_str(json).map_err(bad)?;
+        v.ours
+            .into_iter()
+            .map(|l| l.lock(Some(true)))
+            .chain(v.theirs.into_iter().map(|l| l.lock(Some(false))))
+            .collect()
+    } else if json.is_empty() {
+        Vec::new()
+    } else {
+        let v: Vec<RawLock> = serde_json::from_str(json).map_err(bad)?;
+        v.into_iter().map(|l| l.lock(None)).collect()
+    };
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
 }
 
 /// An LFS pointer file: what is stored in git instead of the large file.
@@ -116,6 +215,31 @@ impl Git {
             .map(drop)
     }
 
+    /// The locks on the server for this repository's LFS remote. Which ones are the user's
+    /// is asked for (`--verify`) and left unknown if the server can't say.
+    pub fn lfs_locks(&self, dir: &Path) -> Result<Vec<LfsLock>> {
+        match self.run(dir, &["lfs", "locks", "--verify", "--json"], None) {
+            Ok(out) => parse_locks(&out),
+            Err(_) => parse_locks(&self.run(dir, &["lfs", "locks", "--json"], None)?),
+        }
+    }
+
+    /// Lock a file (a path relative to the repository) on the LFS server.
+    pub fn lfs_lock(&self, dir: &Path, path: &str) -> Result<()> {
+        self.run(dir, &["lfs", "lock", "--", arg(path, "path")?], None)
+            .map(drop)
+    }
+
+    /// Unlock a file. `force` breaks someone else's lock (the server must allow it).
+    pub fn lfs_unlock(&self, dir: &Path, path: &str, force: bool) -> Result<()> {
+        let mut args = vec!["lfs", "unlock"];
+        if force {
+            args.push("--force");
+        }
+        args.extend(["--", arg(path, "path")?]);
+        self.run(dir, &args, None).map(drop)
+    }
+
     pub fn lfs_untrack(&self, dir: &Path, pattern: &str) -> Result<()> {
         self.run(
             dir,
@@ -130,6 +254,31 @@ impl Git {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn locks() {
+        let verified = r#"{"ours":[{"id":"2","path":"b.psd","owner":{"name":"me"},"locked_at":"2024-01-02T03:04:05.123Z"}],
+                          "theirs":[{"id":"1","path":"a.psd","owner":{"name":"ann"},"locked_at":"2024-01-02T05:04:05+02:00"}]}"#;
+        let l = parse_locks(verified).unwrap();
+        assert_eq!(
+            l.iter()
+                .map(|x| (x.path.as_str(), x.mine))
+                .collect::<Vec<_>>(),
+            [("a.psd", Some(false)), ("b.psd", Some(true))]
+        );
+        assert_eq!(
+            (l[0].owner.as_str(), l[0].locked_at),
+            ("ann", 1_704_164_645)
+        );
+        assert_eq!(l[1].locked_at, 1_704_164_645);
+        let plain = parse_locks(r#"[{"id":"1","path":"a.psd","locked_at":""}]"#).unwrap();
+        assert_eq!(
+            (plain[0].mine, plain[0].owner.as_str(), plain[0].locked_at),
+            (None, "", 0)
+        );
+        assert!(parse_locks("").unwrap().is_empty());
+        assert!(parse_locks("{nope").is_err());
+    }
 
     #[test]
     fn pointers() {

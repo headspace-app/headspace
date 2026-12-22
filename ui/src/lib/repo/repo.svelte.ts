@@ -37,6 +37,9 @@ export class RepoTab {
   flow = $state<ipc.FlowConfig | null>(null);
   /** Git LFS: installed version and tracked patterns (read on open and after changes). */
   lfs = $state<ipc.LfsInfo | null>(null);
+  /** Files locked on the LFS server; null until read. */
+  lfsLocks = $state<ipc.LfsLock[] | null>(null);
+  lfsLocksError = $state<string | null>(null);
   changeCount = $state(0);
   /** Rows in the commit list. */
   count = $state(0);
@@ -164,6 +167,29 @@ export class RepoTab {
 
   async loadLfs() {
     this.lfs = this.info.bare ? null : await ipc.repoLfsInfo(this.id).catch(() => null);
+    this.#autoLocks();
+  }
+
+  /** Locks are on the server: read them unasked only where no password is asked (a
+   *  signed-in account); otherwise from the Git LFS menu. */
+  #autoLocks() {
+    if (this.lfs?.version && this.lfs.patterns.length && this.lfsLocks === null && this.hosted.some((h) => h.account)) void this.loadLfsLocks();
+  }
+
+  /** The locks on the LFS server; quietly keeps the old list when that fails. */
+  async loadLfsLocks(): Promise<boolean> {
+    try {
+      this.lfsLocks = await ipc.repoLfsLocks(this.id);
+      this.lfsLocksError = null;
+      return true;
+    } catch (e) {
+      this.lfsLocksError = String(e);
+      return false;
+    }
+  }
+
+  lockOf(path: string): ipc.LfsLock | undefined {
+    return this.lfsLocks?.find((l) => l.path === path);
   }
 
   /** Which remotes are on GitHub, GitLab or Bitbucket, and the accounts for them (again after
@@ -171,6 +197,7 @@ export class RepoTab {
   async loadHosted() {
     this.hosted = await ipc.repoHostedRemotes(this.id).catch(() => []);
     void this.loadBranchPulls(false);
+    this.#autoLocks();
   }
 
   /**

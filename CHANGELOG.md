@@ -37,6 +37,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - A name and email for one repository's commits: Repository → Name and Email…, the repository's menu in the Repository Manager, or its summary.
 - Export your shortcut changes to a file and import them on another computer (Preferences → Shortcuts).
 
+### Git flow, LFS and submodules
+
+- Git flow has bugfix branches (from and into develop, like features) and support branches (started from a release's tag, to maintain it; they aren't finished).
+- Finishing a hotfix while a release is in progress merges it into the release branch instead of develop, as the git-flow tools do.
+- Git LFS file locking: lock and unlock files from their menu in Local Changes; locked files are listed in the sidebar's Git LFS section with who holds them. Another user's lock can be broken after confirming. Locks are read on opening when the remote has a signed-in account, otherwise with Show Locked Files in the Git LFS menu.
+- Preferences → Git → Submodules: keep submodules in step (cloning, pulling and switching branches update them), and whether nested submodules are included.
+
 ### Pull requests
 
 - GitLab (gitlab.com and your own server) and Bitbucket Cloud: sign in with a token in Settings → Accounts (Bitbucket also wants your Atlassian account's email). Their merge requests and pull requests show in the Pull Requests view with everything below, and pushing and fetching over HTTPS use the account. GitLab can't request changes through its API, and Bitbucket can't reopen a declined pull request.
