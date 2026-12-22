@@ -31,6 +31,9 @@ pub struct Running {
     child: Arc<Mutex<Child>>,
     pid: u32,
     cancelled: Arc<AtomicBool>,
+    /// Windows: the job git and everything it starts belong to.
+    #[cfg(windows)]
+    job: Option<Arc<job::Job>>,
 }
 
 impl Running {
@@ -43,14 +46,20 @@ impl Running {
         unsafe {
             libc::kill(-(self.pid as libc::pid_t), libc::SIGTERM);
         }
+        // Windows: the job holds every process git started, MSYS ones too (sh, sleep, ssh),
+        // which a process tree misses: MSYS starts programs as new Windows processes.
         #[cfg(windows)]
-        {
-            let mut c = Command::new("taskkill");
-            c.args(["/T", "/F", "/PID", &self.pid.to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            hide_console(&mut c);
-            let _ = c.status();
+        match &self.job {
+            Some(job) => job.terminate(),
+            // Not in a job: the process tree, as far as Windows knows it.
+            None => {
+                let mut c = Command::new("taskkill");
+                c.args(["/T", "/F", "/PID", &self.pid.to_string()])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                hide_console(&mut c);
+                let _ = c.status();
+            }
         }
         // Without waiting for the reader, which holds the lock while git exits.
         if let Ok(mut c) = self.child.try_lock() {
@@ -135,9 +144,35 @@ impl Git {
         // Its own process group, so cancelling stops the processes it starts too.
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        // Windows: started suspended, put in a job, then let go, so nothing it starts
+        // escapes the job.
+        #[cfg(windows)]
+        let mut job = job::Job::new().map(Arc::new);
+        #[cfg(windows)]
+        if job.is_some() {
+            std::os::windows::process::CommandExt::creation_flags(
+                &mut cmd,
+                job::CREATE_NO_WINDOW | job::CREATE_SUSPENDED,
+            );
+        }
         let mut child = cmd
             .spawn()
             .map_err(|e| Error::Cli(format!("could not run {}: {e}", self.executable.display())))?;
+        #[cfg(windows)]
+        if let Some(j) = &job {
+            let (joined, running) = j.start(&child);
+            if !running {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Cli(format!(
+                    "could not start {}",
+                    self.executable.display()
+                )));
+            }
+            if !joined {
+                job = None;
+            }
+        }
         let pid = child.id();
         let stderr = child.stderr.take().expect("piped");
         let mut stdout = child.stdout.take().expect("piped");
@@ -151,6 +186,8 @@ impl Git {
             child: Arc::new(Mutex::new(child)),
             pid,
             cancelled: Arc::new(AtomicBool::new(false)),
+            #[cfg(windows)]
+            job,
         };
         started(running.clone());
 
@@ -441,6 +478,68 @@ pub fn clone_dir_name(url: &str) -> String {
         "repository".into()
     } else {
         name.to_owned()
+    }
+}
+
+/// Windows job objects: a group of processes ended together.
+#[cfg(windows)]
+mod job {
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
+    };
+
+    pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    pub const CREATE_SUSPENDED: u32 = 0x0000_0004;
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtResumeProcess(process: HANDLE) -> i32;
+    }
+
+    pub struct Job(HANDLE);
+
+    // SAFETY: a job handle may be used from any thread.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        pub fn new() -> Option<Self> {
+            // SAFETY: no attributes, no name.
+            let h = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            (!h.is_null()).then_some(Self(h))
+        }
+
+        /// Put a process started suspended in the job and let it run: whether it joined
+        /// the job (an older Windows can't nest jobs), and whether it runs.
+        pub fn start(&self, child: &Child) -> (bool, bool) {
+            let process = child.as_raw_handle() as HANDLE;
+            // SAFETY: both handles are open.
+            unsafe {
+                let joined = AssignProcessToJobObject(self.0, process) != 0;
+                (joined, NtResumeProcess(process) >= 0)
+            }
+        }
+
+        pub fn terminate(&self) {
+            // SAFETY: the handle is open until drop.
+            unsafe {
+                TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // Closing doesn't end the processes (git may leave a background gc running).
+            // SAFETY: closed once, here.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
     }
 }
 
