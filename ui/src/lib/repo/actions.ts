@@ -10,13 +10,19 @@ import { popup, type MenuEntry } from '../ui/menu';
 import { createPullRequest, createPullRequestFrom, hostedRemotes, openWeb } from '../pulls/actions';
 import { cherryPick, interactiveRebase, reset, revert, type CommitRef } from './history';
 import { addWorktree, flowBranchEntries } from './linked';
-import { blockedByLocalChanges, refNameProblem, splitRemoteBranch } from './refs';
+import { isMac, isWindows } from '../platform';
+import { blockedByLocalChanges, refCaseClash, refNameProblem, splitRemoteBranch } from './refs';
 import type { RepoTab } from './repo.svelte';
 
 const remotes = (repo: RepoTab): RemoteRefs[] => repo.refs?.remotes ?? [];
 const current = (repo: RepoTab) => (repo.info.head.detached ? null : repo.info.head.branch);
 const allRemoteBranches = (repo: RepoTab) => remotes(repo).flatMap((r) => r.branches.map((b) => b.fullName));
 const nameCheck = (key: string) => (v: Record<string, unknown>) => refNameProblem(String(v[key] ?? ''));
+/** The name check plus, on a disk that ignores case, names only case tells apart. */
+const refCheck = (key: string, existing: () => string[], except?: string) => (v: Record<string, unknown>) =>
+  refNameProblem(String(v[key] ?? '')) ?? (isMac || isWindows ? refCaseClash(String(v[key] ?? ''), existing(), except) : null);
+const branchList = (repo: RepoTab) => () => (repo.refs?.branches ?? []).map((b) => b.name);
+const tagList = (repo: RepoTab) => () => (repo.refs?.tags ?? []).map((t) => t.name);
 
 function needRemote(repo: RepoTab): boolean {
   if (remotes(repo).length) return true;
@@ -197,7 +203,7 @@ export async function checkoutRemote(repo: RepoTab, rb: RemoteBranch) {
       { kind: 'info', key: 'remote', label: 'Remote branch', value: rb.fullName },
       { kind: 'text', key: 'name', label: 'Local branch name', value: rb.name, required: true, mono: true },
     ],
-    validate: (x) => refNameProblem(String(x.name)) ?? (taken.has(String(x.name).trim()) ? 'A local branch with that name exists.' : null),
+    validate: (x) => refCheck('name', branchList(repo))(x) ?? (taken.has(String(x.name).trim()) ? 'A local branch with that name exists.' : null),
   });
   if (v) await repo.run(() => ipc.repoCreateBranch(repo.id, String(v.name), rb.fullName, true), true);
 }
@@ -221,7 +227,7 @@ export async function newBranch(repo: RepoTab, start?: { rev: string; label: str
       { kind: 'info', key: 'start', label: 'Starts at', value: start?.label ?? current(repo) ?? 'HEAD' },
       { kind: 'checkbox', key: 'checkout', label: 'Check out the new branch', value: true },
     ],
-    validate: nameCheck('name'),
+    validate: refCheck('name', branchList(repo)),
   });
   if (v) await repo.run(() => ipc.repoCreateBranch(repo.id, String(v.name), start?.rev ?? null, Boolean(v.checkout)), true);
 }
@@ -231,7 +237,7 @@ export async function renameBranch(repo: RepoTab, name: string) {
     title: 'Rename Branch',
     ok: 'Rename',
     fields: [{ kind: 'text', key: 'name', label: 'New name', value: name, required: true, mono: true }],
-    validate: nameCheck('name'),
+    validate: refCheck('name', branchList(repo), name),
   });
   const to = String(v?.name ?? '').trim();
   if (!v || to === name) return;
@@ -366,7 +372,7 @@ export async function newTag(repo: RepoTab, target: string, label: string) {
       { kind: 'textarea', key: 'message', label: 'Message (makes an annotated tag)', placeholder: 'Optional' },
       ...(rs.length ? [{ kind: 'checkbox' as const, key: 'push', label: `Push to ${rs[0].name}`, value: false }] : []),
     ],
-    validate: nameCheck('name'),
+    validate: refCheck('name', tagList(repo)),
   });
   if (!v) return;
   const name = String(v.name).trim();

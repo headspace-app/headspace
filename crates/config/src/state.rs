@@ -274,7 +274,14 @@ impl AppState {
 
     /// Move (or add) `path` to the top of the recent list.
     pub fn touch_recent(&mut self, path: &str) {
-        self.recent.retain(|p| p != path);
+        // On macOS and Windows `~/Code/App` and `~/code/app` are one folder: keep the newest
+        // spelling (repositories now open with the names on disk).
+        let same = |p: &str| {
+            p == path
+                || (cfg!(any(target_os = "macos", windows))
+                    && p.to_lowercase() == path.to_lowercase())
+        };
+        self.recent.retain(|p| !same(p));
         self.recent.insert(0, path.to_owned());
         self.recent.truncate(MAX_RECENT);
     }

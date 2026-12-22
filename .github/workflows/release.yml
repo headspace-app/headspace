@@ -9,7 +9,8 @@ name: Release
 # Secrets: TAURI_SIGNING_PRIVATE_KEY (required: ~/.tauri/headspace-updater.key). Optional,
 # for a Developer ID signed and notarized macOS app: APPLE_CERTIFICATE (base64 .p12),
 # APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD (app-specific
-# password), APPLE_TEAM_ID. Without them the app is ad-hoc signed.
+# password), APPLE_TEAM_ID. Without them the app is ad-hoc signed, and the Windows installers
+# aren't signed: the release description then says how to open them the first time.
 
 on:
   push:
@@ -154,6 +155,10 @@ jobs:
           path: files
           merge-multiple: true
       - name: latest.json, SHA256SUMS and the description
+        env:
+          # Notarized only with all of these (see the build); otherwise the description says
+          # how to open the app the first time. Windows builds aren't signed yet.
+          NOTARIZED: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
         run: |
           tag="$GITHUB_REF_NAME"
           node scripts/release-notes.mjs "$tag" > notes.md
@@ -161,7 +166,9 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag" notes.md > files/latest.json
           # Written outside the folder first, so it doesn't list itself.
           (cd files && sha256sum * | sort -k2 > ../SHA256SUMS) && mv SHA256SUMS files/
-          { cat notes.md; echo; node scripts/release-files.mjs files/*; } > body.md
+          flags=""
+          if [ "$NOTARIZED" = "true" ]; then flags="--mac-notarized"; fi
+          { cat notes.md; echo; node scripts/release-files.mjs $flags files/*; } > body.md
           cat body.md
       - name: Create the draft release
         env:

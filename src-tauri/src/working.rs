@@ -4,7 +4,9 @@
 use std::path::{Component, Path, PathBuf};
 
 use headspace_git::cli::Git;
-use headspace_git::{DiffOptions, FileDiff, FileStatus, LineAction, LineRef, Side, WorkingStatus};
+use headspace_git::{
+    CaseProblems, DiffOptions, FileDiff, FileStatus, LineAction, LineRef, Side, WorkingStatus,
+};
 use tauri::State;
 use tauri::ipc::Response;
 
@@ -33,6 +35,28 @@ pub(crate) fn context(
 pub async fn repo_status(repos: State<'_, Repos>, id: u32) -> CmdResult<WorkingStatus> {
     let s = repos.get(id)?;
     blocking(move || Ok(s.repo.lock().status()?)).await
+}
+
+/// Files a case-insensitive disk can't hold apart, and renames only in case git hasn't seen.
+#[tauri::command]
+pub async fn repo_case_problems(repos: State<'_, Repos>, id: u32) -> CmdResult<CaseProblems> {
+    let s = repos.get(id)?;
+    blocking(move || Ok(s.repo.lock().case_problems()?)).await
+}
+
+/// Record a rename made on disk only in case (`path` in the repository → `disk`).
+#[tauri::command]
+pub async fn repo_case_rename(
+    repos: State<'_, Repos>,
+    config: State<'_, AppConfig>,
+    id: u32,
+    path: String,
+    disk: String,
+) -> CmdResult {
+    crate::ops::local(&repos, &config, id, move |g, d| {
+        g.case_rename(d, &path, &disk)
+    })
+    .await
 }
 
 #[tauri::command]

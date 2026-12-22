@@ -28,6 +28,9 @@ fn main() {
         std::process::exit(code);
     }
 
+    #[cfg(target_os = "linux")]
+    webkit_workarounds();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_env("HEADSPACE_LOG").unwrap_or_else(|_| EnvFilter::new("info")),
@@ -182,6 +185,8 @@ fn main() {
             history::repo_read_file,
             history::repo_resolve_file,
             working::repo_status,
+            working::repo_case_problems,
+            working::repo_case_rename,
             working::repo_working_diff,
             working::repo_working_bytes,
             working::repo_stage,
@@ -232,4 +237,21 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Headspace");
+}
+
+/// WebKitGTK on Wayland draws a blank or flickering window, or fails with "Error 71
+/// (Protocol error)", with NVIDIA's driver and in AppImages (whose bundled libraries don't
+/// match the system's graphics stack). Rendering without DMA-BUF avoids it there. Setting
+/// WEBKIT_DISABLE_DMABUF_RENDERER yourself (to 0 or 1) overrides this.
+#[cfg(target_os = "linux")]
+fn webkit_workarounds() {
+    const VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some()
+        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland");
+    let nvidia = std::path::Path::new("/proc/driver/nvidia/version").exists();
+    let appimage = std::env::var_os("APPIMAGE").is_some();
+    if wayland && (nvidia || appimage) && std::env::var_os(VAR).is_none() {
+        // SAFETY: first thing in main, before any other thread exists.
+        unsafe { std::env::set_var(VAR, "1") };
+    }
 }

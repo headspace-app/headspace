@@ -37,6 +37,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - A name and email for one repository's commits: Repository → Name and Email…, the repository's menu in the Repository Manager, or its summary.
 - Export your shortcut changes to a file and import them on another computer (Preferences → Shortcuts).
 
+### Platforms and releases
+
+- On macOS and Windows, a repository opened with its path in another case (`~/code/app` for `~/Code/App`) is recognized as the same one, and the recent list keeps one entry for it.
+- Local Changes notices files renamed on disk only in case, which git doesn't see there, and stages the new names with one click. It also explains files committed in two cases that such a disk can't hold apart.
+- New branch and tag names that differ from existing ones only in case, or that spell a folder of them in another case, are refused on macOS and Windows, where git would mix them up.
+- Linux: on Wayland with NVIDIA's driver, or in the AppImage, WebKitGTK's DMA-BUF renderer is turned off, which otherwise can leave the window blank (set WEBKIT_DISABLE_DMABUF_RENDERER yourself to override).
+- Release descriptions and the README explain how to open the macOS and Windows builds the first time, while they aren't notarized or signed.
+
 ### Git flow, LFS and submodules
 
 - Git flow has bugfix branches (from and into develop, like features) and support branches (started from a release's tag, to maintain it; they aren't finished).

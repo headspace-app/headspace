@@ -22,7 +22,7 @@
   import ConflictPanel from './ConflictPanel.svelte';
   import { discardMessage, ignorePatterns, pickAfterChange } from './changes';
   import { changesPrefs, setShowUntracked } from './prefs.svelte';
-  import { Eye, EyeOff } from '@lucide/svelte';
+  import { Eye, EyeOff, TriangleAlert } from '@lucide/svelte';
 
   let { repo }: { repo: RepoTab } = $props();
 
@@ -177,6 +177,27 @@
 
 <div class="local" class:dragging={drag?.moved} onclickcapture={(e) => swallowClick && (e.stopPropagation(), e.preventDefault())} role="presentation">
   <div class="column" style:width="{panes.changesList}px" bind:clientHeight={column}>
+    {#if repo.caseProblems}
+      {@const cp = repo.caseProblems}
+      <div class="case-note" role="status">
+        <TriangleAlert size={14} strokeWidth={1.8} />
+        <div>
+          {#if cp.renamed.length}
+            <p>
+              {cp.renamed.length === 1 ? `“${cp.renamed[0].path}” was renamed to “${cp.renamed[0].disk}”` : `${cp.renamed.length} files were renamed`} only in case. This disk ignores case, so git doesn't see the change.
+            </p>
+            <button class="btn small" disabled={repo.busy} title={cp.renamed.map((r) => `${r.path} → ${r.disk}`).join('\n')} onclick={() => repo.recordCaseRenames(cp.renamed)}
+              >Stage the New {cp.renamed.length === 1 ? 'Name' : 'Names'}</button
+            >
+          {/if}
+          {#if cp.clashes.length}
+            <p title={cp.clashes.map((g) => g.join(', ')).join('\n')}>
+              {cp.clashes.length === 1 ? `“${cp.clashes[0].join('” and “')}” differ` : `${cp.clashes.length} groups of files differ`} only in case, and this disk can hold only one of each, so one always shows as changed. Rename or delete one of them (git mv or git rm --cached), or on a disk that tells case apart.
+            </p>
+          {/if}
+        </div>
+      </div>
+    {/if}
     <section style:flex="{panes.unstagedShare} 1 0" data-drop="unstaged" class:drop={drag?.over === 'unstaged'}>
       <div class="head">
         <span class="title">Unstaged Files</span>
@@ -291,6 +312,27 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+  .case-note {
+    flex: none;
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--warning) 10%, transparent);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .case-note :global(svg) {
+    flex: none;
+    margin-top: 2px;
+    color: var(--warning);
+  }
+  .case-note p {
+    margin: 0 0 6px;
+  }
+  .case-note p:last-child {
+    margin-bottom: 0;
   }
   section {
     min-height: 60px;

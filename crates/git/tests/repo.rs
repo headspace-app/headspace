@@ -236,3 +236,68 @@ fn clone_local_repository() {
         .unwrap_err();
     assert!(!err.to_string().is_empty());
 }
+
+#[test]
+fn case_problems_on_a_case_insensitive_disk() {
+    let dir = sample();
+    let d = dir.path();
+    // Not reported where the disk tells case apart.
+    git(d, &["config", "core.ignorecase", "false"]);
+    assert_eq!(
+        Repository::open(d).unwrap().case_problems().unwrap(),
+        Default::default()
+    );
+
+    git(d, &["config", "core.ignorecase", "true"]);
+    // A second spelling of a file, as if committed on Linux.
+    let blob = Command::new("git")
+        .current_dir(d)
+        .args(["hash-object", "-w", "src/lib.rs"])
+        .output()
+        .unwrap();
+    let blob = String::from_utf8(blob.stdout).unwrap();
+    git(
+        d,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("100644,{},src/LIB.rs", blob.trim()),
+        ],
+    );
+    // A file renamed on disk only in case.
+    std::fs::rename(d.join("src/login.rs"), d.join("src/tmp.rs")).unwrap();
+    std::fs::rename(d.join("src/tmp.rs"), d.join("src/Login.rs")).unwrap();
+
+    let p = Repository::open(d).unwrap().case_problems().unwrap();
+    assert_eq!(
+        p.clashes,
+        [vec!["src/LIB.rs".to_owned(), "src/lib.rs".to_owned()]]
+    );
+    assert_eq!(p.renamed.len(), 1);
+    assert_eq!(
+        (p.renamed[0].path.as_str(), p.renamed[0].disk.as_str()),
+        ("src/login.rs", "src/Login.rs")
+    );
+
+    // Recording the new name keeps the content and stages only the rename.
+    let g = cli::Git::default();
+    assert!(g.case_rename(d, "src/login.rs", "src/other.rs").is_err());
+    g.case_rename(d, "src/login.rs", "src/Login.rs").unwrap();
+    assert!(
+        Repository::open(d)
+            .unwrap()
+            .case_problems()
+            .unwrap()
+            .renamed
+            .is_empty()
+    );
+    let staged = Command::new("git")
+        .current_dir(d)
+        .args(["diff", "--cached", "--name-status", "-M"])
+        .output()
+        .unwrap();
+    let staged = String::from_utf8(staged.stdout).unwrap();
+    assert!(staged.contains("src/Login.rs"), "{staged}");
+    assert!(!staged.contains("\tM\t"), "{staged}");
+}

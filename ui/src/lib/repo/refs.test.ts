@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockedByLocalChanges, refNameProblem, splitRemoteBranch } from './refs';
+import { blockedByLocalChanges, refCaseClash, refNameProblem, splitRemoteBranch } from './refs';
 
 describe('refs', () => {
   it('splits remote branch names by the longest remote', () => {
@@ -18,5 +18,18 @@ describe('refs', () => {
   it('recognizes refusals a stash can fix', () => {
     expect(blockedByLocalChanges('error: Your local changes to the following files would be overwritten by checkout:')).toBe(true);
     expect(blockedByLocalChanges("fatal: invalid reference: nope")).toBe(false);
+  });
+});
+
+describe('refCaseClash', () => {
+  const existing = ['main', 'Feature/login', 'release/1.0'];
+  it('finds names and folders that differ only in case', () => {
+    expect(refCaseClash('MAIN', existing)).toMatch(/“main” exists/);
+    expect(refCaseClash('feature/signup', existing)).toMatch(/folder “Feature”/);
+    expect(refCaseClash('Feature/signup', existing)).toBeNull();
+    expect(refCaseClash('release', existing)).toBeNull();
+    expect(refCaseClash('main', existing)).toBeNull();
+    // Renaming a branch to another case of itself is fine.
+    expect(refCaseClash('Main', existing, 'main')).toBeNull();
   });
 });

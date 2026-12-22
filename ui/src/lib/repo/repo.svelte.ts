@@ -40,6 +40,9 @@ export class RepoTab {
   /** Files locked on the LFS server; null until read. */
   lfsLocks = $state<ipc.LfsLock[] | null>(null);
   lfsLocksError = $state<string | null>(null);
+  /** File names a case-insensitive disk mixes up; null where there are none. */
+  caseProblems = $state<ipc.CaseProblems | null>(null);
+  #caseCheck: Promise<void> | null = null;
   changeCount = $state(0);
   /** Rows in the commit list. */
   count = $state(0);
@@ -151,7 +154,7 @@ export class RepoTab {
   }
 
   async load() {
-    await Promise.all([this.loadRefs(), this.loadStatus(), this.loadOperation(), this.loadHistory(false), this.loadLfs()]);
+    await Promise.all([this.loadRefs(), this.loadStatus(), this.loadOperation(), this.loadHistory(false), this.loadLfs(), this.loadCaseProblems()]);
     if (this.selectedIndex === null && this.count > 0) await this.selectHead();
   }
 
@@ -358,8 +361,27 @@ export class RepoTab {
       else if (this.count > 0) await this.selectHead();
       else this.clearSelection();
     }
-    if (change.files) await this.loadStatus();
+    if (change.files) await Promise.all([this.loadStatus(), this.loadCaseProblems()]);
     await this.loadOperation();
+  }
+
+  /** Look for file names only case tells apart (one check at a time). */
+  loadCaseProblems(): Promise<void> {
+    if (this.info.bare) return Promise.resolve();
+    this.#caseCheck ??= ipc
+      .repoCaseProblems(this.id)
+      .then((p) => void (this.caseProblems = p.clashes.length || p.renamed.length ? p : null))
+      .catch(() => {})
+      .finally(() => (this.#caseCheck = null));
+    return this.#caseCheck;
+  }
+
+  /** Record renames made on disk only in case, so the repository has the new names. */
+  async recordCaseRenames(renames: { path: string; disk: string }[]) {
+    await this.run(async () => {
+      for (const r of renames) await ipc.repoCaseRename(this.id, r.path, r.disk);
+    }, true);
+    await this.loadCaseProblems();
   }
 
   // ---- Search

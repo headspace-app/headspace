@@ -887,6 +887,16 @@ export const repoLfsInfo = (id: RepoId) => invoke<LfsInfo>('repo_lfs_info', { id
 export const repoLfsInstall = (id: RepoId) => invoke<void>('repo_lfs_install', { id });
 export const repoLfsPull = (id: RepoId, onProgress: (l: string) => void) => invoke<void>('repo_lfs_pull', { id, progress: channel(onProgress) });
 
+/** What a case-insensitive disk (macOS, Windows) does to the repository's files. */
+export interface CaseProblems {
+  /** Committed paths that differ only in case: only one of each can be on disk. */
+  clashes: string[][];
+  /** Renamed on disk only in case; git still has the old name. */
+  renamed: { path: string; disk: string }[];
+}
+export const repoCaseProblems = (id: RepoId) => invoke<CaseProblems>('repo_case_problems', { id });
+export const repoCaseRename = (id: RepoId, path: string, disk: string) => invoke<void>('repo_case_rename', { id, path, disk });
+
 /** A file locked on the LFS server. */
 export interface LfsLock {
   id: string;

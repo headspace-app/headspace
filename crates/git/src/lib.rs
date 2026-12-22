@@ -6,6 +6,7 @@
 //!
 //! All types sent to the UI serialize with camelCase fields; object ids are hex strings.
 
+mod case;
 pub mod cli;
 mod commit;
 mod diff;
@@ -25,6 +26,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+pub use case::{CaseProblems, CaseRename, disk_case};
 pub use commit::{CommitDetails, FileChange, FileStatus, Signature};
 pub use diff::{DiffLine, DiffOptions, FileDiff, Hunk, LfsChange, LineKind, word_ranges};
 pub use flow::{FlowConfig, FlowKind, FlowOutcome};
@@ -95,6 +97,13 @@ pub struct Head {
 impl Repository {
     /// Open the repository containing `path` (it may be a subdirectory).
     pub fn open(path: &Path) -> Result<Self> {
+        // On a case-insensitive disk `~/code/App` also opens `~/Code/app`: use the names on
+        // disk, so it is the same repository wherever its path is compared or remembered.
+        let path = &if cfg!(any(target_os = "macos", windows)) {
+            disk_case(path)
+        } else {
+            path.to_path_buf()
+        };
         let repo = git2::Repository::discover(path).map_err(|e| {
             if e.code() == git2::ErrorCode::NotFound {
                 Error::NotFound(format!("{} is not inside a Git repository", path.display()))

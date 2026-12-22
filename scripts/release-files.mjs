@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // The "Files" section of a release's description: what each uploaded file is. Used by the
 // Release workflow once all platforms are built; also runnable by hand:
-//   scripts/release-files.mjs Headspace_0.2.0_aarch64.dmg latest.json …
+//   scripts/release-files.mjs [--mac-notarized] [--windows-signed] Headspace_0.2.0_aarch64.dmg …
+// Before it, how to open builds that macOS or Windows don't recognize (not notarized, not
+// signed with a certificate).
 
 /** Installers first (by platform), then update packages, signatures, latest.json, checksums. */
 const KINDS = [
@@ -52,6 +54,31 @@ export function filesSection(names) {
   return ['## Files', '', '| File | What it is |', '|---|---|', ...rows.map(([f, d]) => `| ${f} | ${d} |`)].join('\n');
 }
 
+/** First-launch steps for builds the system warns about, or '' when there are none. */
+export function installSection(names, { macNotarized = false, windowsSigned = false } = {}) {
+  const mac = !macNotarized && names.some((n) => n.endsWith('.dmg'));
+  const windows = !windowsSigned && names.some((n) => n.endsWith('-setup.exe') || n.endsWith('.msi'));
+  if (!mac && !windows) return '';
+  const lines = ['## Installing', ''];
+  if (mac) {
+    lines.push(
+      "**macOS:** this build isn't notarized by Apple, so the first time you open it macOS says it can't check it. Drag Headspace to Applications, open it once, then in **System Settings → Privacy & Security** choose **Open Anyway** (on macOS 14 and earlier you can also Control-click the app and choose **Open**). Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Headspace.app`.",
+      '',
+    );
+  }
+  if (windows) {
+    lines.push(
+      "**Windows:** the installer isn't signed with a certificate yet, so SmartScreen may say \"Windows protected your PC\". Choose **More info**, then **Run anyway**.",
+      '',
+    );
+  }
+  lines.push('Updates after that install by themselves, without these steps. To check a download, compare it with `SHA256SUMS`.');
+  return lines.join('\n');
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  console.log(filesSection(process.argv.slice(2).map((p) => p.split(/[\\/]/).pop())));
+  const args = process.argv.slice(2);
+  const names = args.filter((a) => !a.startsWith('--')).map((p) => p.split(/[\\/]/).pop());
+  const install = installSection(names, { macNotarized: args.includes('--mac-notarized'), windowsSigned: args.includes('--windows-signed') });
+  console.log([install, filesSection(names)].filter(Boolean).join('\n\n'));
 }

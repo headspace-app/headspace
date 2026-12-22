@@ -14,6 +14,24 @@ to the UI so large repositories stay smooth.
 
 Headspace is in early development. It runs on macOS, Windows and Linux.
 
+## Install
+
+Download the installer for your system from the
+[latest release](https://github.com/headspace-app/headspace/releases/latest). Installed copies
+update themselves.
+
+The macOS and Windows builds aren't signed with a paid certificate yet, so the first launch
+needs one extra step:
+
+- **macOS:** open Headspace once, then in **System Settings → Privacy & Security** choose
+  **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/Headspace.app`.
+- **Windows:** when SmartScreen says "Windows protected your PC", choose **More info**, then
+  **Run anyway**.
+- **Linux:** on Wayland with NVIDIA's driver, or from the AppImage, Headspace turns off
+  WebKitGTK's DMA-BUF renderer, which can leave the window blank there. If the window is
+  still blank or flickers, try `WEBKIT_DISABLE_COMPOSITING_MODE=1` or run it under X11 with
+  `GDK_BACKEND=x11`.
+
 ## Development
 
 Install the platform's build tools (macOS: the Xcode command-line tools; Windows: the Visual

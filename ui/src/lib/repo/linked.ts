@@ -7,7 +7,8 @@ import { form } from '../ui/form.svelte';
 import { popup, type MenuEntry } from '../ui/menu';
 import { tabs } from '../tabs.svelte';
 import { workspace } from '../workspace.svelte';
-import { refNameProblem } from './refs';
+import { refCaseClash, refNameProblem } from './refs';
+import { isMac, isWindows } from '../platform';
 import type { RepoTab } from './repo.svelte';
 
 const joinPath = (base: string, rel: string) => (/^([a-zA-Z]:)?[\\/]/.test(rel) ? rel : `${base.replace(/[\\/]+$/, '')}/${rel}`);
@@ -127,7 +128,7 @@ export async function addWorktree(repo: RepoTab, branch?: string, remote?: ipc.R
       { kind: 'text', key: 'path', label: 'Folder', mono: true, placeholder: 'Next to the repository: <repository>-<branch>' },
       { kind: 'checkbox', key: 'open', label: 'Open it in a new tab', value: true },
     ],
-    validate: (x) => (x.branch === NEW ? refNameProblem(String(x.name ?? '')) : null),
+    validate: (x) => (x.branch === NEW ? branchNameProblem(repo, String(x.name ?? '')) : null),
   });
   if (!v) return;
   const isNew = v.branch === NEW;
@@ -282,6 +283,12 @@ export function lfsPatternFor(path: string): string {
   return dot > 0 ? `*${name.slice(dot)}` : path;
 }
 
+/** A new branch's name problem, including (on macOS and Windows) another case of a branch. */
+function branchNameProblem(repo: RepoTab, name: string): string | null {
+  const names = (repo.refs?.branches ?? []).map((b) => b.name);
+  return refNameProblem(name) ?? (isMac || isWindows ? refCaseClash(name, names) : null);
+}
+
 // ---- Git flow
 
 const KIND_LABELS: Record<FlowKind, string> = { feature: 'Feature', bugfix: 'Bugfix', release: 'Release', hotfix: 'Hotfix', support: 'Support Branch' };
@@ -350,7 +357,7 @@ export async function flowStart(repo: RepoTab, kind: FlowKind) {
         { kind: 'text', key: 'name', label: 'Version', required: true, mono: true, placeholder: '1.x' },
         { kind: 'text', key: 'base', label: 'Start from', value: tags[0] ?? flow.main, required: true, mono: true, placeholder: 'A tag, branch or commit' },
       ],
-      validate: (x) => refNameProblem(`${flow.support}${String(x.name ?? '').trim()}`),
+      validate: (x) => branchNameProblem(repo, `${flow.support}${String(x.name ?? '').trim()}`),
     });
     if (v) await repo.run(() => ipc.repoFlowStart(repo.id, kind, String(v.name).trim(), String(v.base).trim()), true);
     return;
@@ -361,7 +368,7 @@ export async function flowStart(repo: RepoTab, kind: FlowKind) {
     message: `Creates “${flow[kind]}<name>” from “${from}” and checks it out.`,
     ok: 'Start',
     fields: [{ kind: 'text', key: 'name', label: named ? 'Name' : 'Version', required: true, mono: true, placeholder: named ? (kind === 'bugfix' ? 'crash-on-save' : 'login-page') : '1.2.0' }],
-    validate: (x) => refNameProblem(`${flow[kind]}${String(x.name ?? '').trim()}`),
+    validate: (x) => branchNameProblem(repo, `${flow[kind]}${String(x.name ?? '').trim()}`),
   });
   if (v) await repo.run(() => ipc.repoFlowStart(repo.id, kind, String(v.name).trim()), true);
 }

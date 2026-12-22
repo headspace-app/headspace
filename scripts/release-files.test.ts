@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error: a plain .mjs script without types
-import { filesSection } from './release-files.mjs';
+import { filesSection, installSection } from './release-files.mjs';
 
 describe('filesSection', () => {
   it('describes every file, installers first', () => {
@@ -45,5 +45,18 @@ describe('filesSection', () => {
 
   it('lists unknown files too', () => {
     expect(filesSection(['notes.txt'])).toContain('| `notes.txt` |  |');
+  });
+});
+
+describe('installSection', () => {
+  const names = ['Headspace_0.2.0_aarch64.dmg', 'Headspace_0.2.0_x64-setup.exe', 'Headspace_0.2.0_amd64.deb'];
+  it('explains opening builds that are not notarized or signed', () => {
+    const all = installSection(names);
+    expect(all).toMatch(/^## Installing/);
+    expect(all).toContain('Open Anyway');
+    expect(all).toContain('Run anyway');
+    expect(installSection(names, { macNotarized: true })).not.toContain('macOS');
+    expect(installSection(names, { macNotarized: true, windowsSigned: true })).toBe('');
+    expect(installSection(['Headspace_0.2.0_amd64.deb'])).toBe('');
   });
 });
