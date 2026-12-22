@@ -88,13 +88,7 @@
     const minutes = settings.current.general?.auto_fetch_minutes ?? 0;
     if (!minutes) return;
     const timer = setInterval(() => {
-      for (const r of tabs.repos) {
-        if (r.busy) continue;
-        void ipc
-          .repoFetchQuietly(r.id)
-          .then(() => r.refresh({ refs: true, files: false }))
-          .catch(() => {});
-      }
+      for (const r of tabs.repos) r.fetchQuietly();
     }, minutes * 60_000);
     return () => clearInterval(timer);
   });

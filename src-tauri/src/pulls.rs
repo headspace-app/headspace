@@ -9,7 +9,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::accounts::{Hosting, hosted_remotes, hosting_error, remote_client};
-use crate::commands::CmdResult;
+use crate::commands::{CmdResult, blocking};
 use crate::repo::Repos;
 
 #[tauri::command]
@@ -43,6 +43,8 @@ pub struct PullView {
     pub review_comments: Vec<ReviewComment>,
     /// How it can be merged; empty if the repository's settings couldn't be read.
     pub merge_methods: Vec<MergeMethod>,
+    /// Parts that couldn't be read (the rest is shown).
+    pub problems: Vec<String>,
 }
 
 #[tauri::command]
@@ -82,16 +84,33 @@ pub async fn repo_pull_request(
         Ok(c) => (c, None),
         Err(e) => (Vec::new(), Some(e.to_string())),
     };
+    // Older servers or tokens without every permission can't read some of these: show the
+    // pull request without them, saying so.
+    let mut problems = Vec::new();
+    fn part<T>(
+        problems: &mut Vec<String>,
+        what: &str,
+        r: headspace_hosting::Result<Vec<T>>,
+    ) -> Vec<T> {
+        r.unwrap_or_else(|e| {
+            problems.push(format!("{what} could not be read: {e}"));
+            Vec::new()
+        })
+    }
+    let reviews = part(&mut problems, "Reviews", reviews);
+    let comments = part(&mut problems, "The conversation", comments);
+    let review_comments = part(&mut problems, "Comments on lines", review_comments);
     Ok(PullView {
         detail,
         files,
         commits,
-        reviews: reviews.map_err(fail)?,
+        reviews,
         checks,
         checks_error,
-        comments: comments.map_err(fail)?,
-        review_comments: review_comments.map_err(fail)?,
+        comments,
+        review_comments,
         merge_methods: methods.unwrap_or_default(),
+        problems,
     })
 }
 
@@ -215,7 +234,7 @@ pub async fn repo_branch_pull_requests(
     hosting: State<'_, Hosting>,
     id: u32,
 ) -> CmdResult<Vec<BranchPull>> {
-    let remotes = hosted_remotes(&repos, &hosting, id)?;
+    let remotes = hosted_remotes(&repos, &hosting, id).await?;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for r in remotes
@@ -268,15 +287,18 @@ pub struct PullDefaults {
 }
 
 #[tauri::command]
-pub fn repo_pull_request_defaults(
+pub async fn repo_pull_request_defaults(
     repos: State<'_, Repos>,
     id: u32,
     remote: String,
 ) -> CmdResult<PullDefaults> {
     let s = repos.get(id)?;
-    let repo = s.repo.lock();
-    Ok(PullDefaults {
-        base: repo.remote_default_branch(&remote),
-        branches: repo.local_branch_names()?,
+    blocking(move || {
+        let repo = s.repo.lock();
+        Ok(PullDefaults {
+            base: repo.remote_default_branch(&remote),
+            branches: repo.local_branch_names()?,
+        })
     })
+    .await
 }

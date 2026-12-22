@@ -28,10 +28,15 @@ const MAX_PAGE: usize = 2_000;
 
 pub struct Session {
     pub(crate) repo: Mutex<Repository>,
+    /// The working directory (`.git` folder when bare), fixed while open: read without
+    /// waiting for `repo`.
+    pub(crate) path: PathBuf,
+    pub(crate) bare: bool,
     history: RwLock<Option<Arc<History>>>,
     _watcher: Mutex<Option<RepoWatcher>>,
     /// The network operation in progress, for cancelling.
-    pub(crate) running: Mutex<Option<cli::Running>>,
+    /// Network operations in progress (by operation), for cancelling.
+    pub(crate) running: Mutex<HashMap<u64, cli::Running>>,
     /// Branches left out of the commit list (full ref names).
     hidden: RwLock<HashSet<String>>,
 }
@@ -85,18 +90,26 @@ pub async fn repo_open(
     store: State<'_, StateStore>,
     path: String,
 ) -> CmdResult<Opened> {
-    let repo = blocking(move || Ok(Repository::open(Path::new(&path))?)).await?;
-    let info = repo.info()?;
     let id = repos.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-    let watcher = watcher::watch(app, id, &info.path, &info.git_dir);
+    // Opening and setting up the watcher read the disk (a big working copy has many
+    // folders to watch): off the async runtime.
+    let (repo, info, watcher) = blocking(move || {
+        let repo = Repository::open(Path::new(&path))?;
+        let info = repo.info()?;
+        let watcher = watcher::watch(app, id, &info.path, &info.git_dir);
+        Ok((repo, info, watcher))
+    })
+    .await?;
     let branch_prefs = store.branch_prefs(&info.path.to_string_lossy());
     repos.sessions.write().insert(
         id,
         Arc::new(Session {
             repo: Mutex::new(repo),
+            path: info.path.clone(),
+            bare: info.bare,
             history: RwLock::new(None),
             _watcher: Mutex::new(watcher),
-            running: Mutex::new(None),
+            running: Mutex::new(HashMap::new()),
             hidden: RwLock::new(branch_prefs.hidden.iter().cloned().collect()),
         }),
     );
@@ -118,8 +131,7 @@ pub fn repo_save_branch_prefs(
     prefs: BranchPrefs,
 ) -> CmdResult<()> {
     let s = repos.get(id)?;
-    let path = s.repo.lock().info()?.path;
-    store.save_branch_prefs(&path.to_string_lossy(), prefs.clone())?;
+    store.save_branch_prefs(&s.path.to_string_lossy(), prefs.clone())?;
     *s.hidden.write() = prefs.hidden.into_iter().collect();
     Ok(())
 }

@@ -27,13 +27,15 @@ export class Tabs {
     return tab;
   }
 
-  /** Show a repository: in place of the active Repository Manager tab, or in a new tab. */
-  addRepo(repo: RepoTab): Tab {
+  /** Show a repository: in place of the Repository Manager tab `into` (the active one by
+   *  default), or in a new tab. It becomes active if the tab it replaces was. */
+  addRepo(repo: RepoTab, into: number | null = this.activeId): Tab {
     const tab: Tab = { id: this.#next++, kind: 'repo', repo };
-    const i = this.list.findIndex((t) => t.id === this.activeId);
+    const i = this.list.findIndex((t) => t.id === into);
+    const wasActive = into === this.activeId;
     if (i >= 0 && this.list[i].kind === 'manager') this.list[i] = tab;
     else this.list.push(tab);
-    this.activeId = tab.id;
+    if (wasActive || i < 0) this.activeId = tab.id;
     return tab;
   }
 

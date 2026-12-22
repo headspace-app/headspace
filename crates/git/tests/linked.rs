@@ -299,8 +299,20 @@ fn git_flow_features_and_releases() {
     }
     assert!(git(d, &["tag", "-l", "-n1", "v1.0.1"]).contains("Hotfix 1.0.1"));
 
-    // Finishing with uncommitted changes is refused.
+    // A taken tag is refused before anything is merged.
     git(d, &["merge", "--abort"]);
+    g.flow_start(d, &c, FlowKind::Release, "1.0.0", None)
+        .unwrap();
+    let main_before = git(d, &["rev-parse", "main"]);
+    let err = g
+        .flow_finish(d, &c, FlowKind::Release, "1.0.0", None, false)
+        .unwrap_err();
+    assert!(err.to_string().contains("already exists"), "{err}");
+    assert_eq!(git(d, &["rev-parse", "main"]), main_before);
+    git(d, &["switch", "-q", "develop"]);
+    git(d, &["branch", "-q", "-D", "release/1.0.0"]);
+
+    // Finishing with uncommitted changes is refused.
     std::fs::write(d.join("a.txt"), "dirty\n").unwrap();
     assert!(
         g.flow_finish(d, &c, FlowKind::Hotfix, "1.0.1", None, true)

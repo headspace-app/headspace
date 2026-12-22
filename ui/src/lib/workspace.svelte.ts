@@ -5,6 +5,7 @@ import type { AppState, Library, WorkspaceEntry } from './ipc';
 import { emptyLibrary } from './manager/library';
 import { RepoTab } from './repo/repo.svelte';
 import { tabs } from './tabs.svelte';
+import { confirmDanger } from './ui/confirm';
 
 class Workspace {
   recent = $state<string[]>([]);
@@ -28,7 +29,8 @@ class Workspace {
     this.current = state.workspace ?? 1;
   }
 
-  async openRepository(path: string): Promise<boolean> {
+  /** Open a repository in the Repository Manager tab `into` (the active one by default). */
+  async openRepository(path: string, into: number | null = tabs.activeId): Promise<boolean> {
     const existing = tabs.findRepo(path);
     if (existing) {
       tabs.activate(existing.id);
@@ -44,7 +46,7 @@ class Workspace {
         return true;
       }
       const repo = new RepoTab(id, info, branchPrefs);
-      tabs.addRepo(repo);
+      tabs.addRepo(repo, into);
       this.persist();
       void ipc.stateGet().then((s) => (this.recent = s.recent));
       await repo.load();
@@ -55,7 +57,17 @@ class Workspace {
     }
   }
 
-  closeTab(id: number) {
+  /** Close a tab; one whose repository is busy (a push, a rebase) after asking. */
+  async closeTab(id: number) {
+    const tab = tabs.list.find((t) => t.id === id);
+    if (tab?.kind === 'repo' && tab.repo.busy) {
+      const ok = await confirmDanger(
+        `${tab.repo.title} is still working (${tab.repo.progress ?? 'an operation'}). Close it anyway? A network operation is cancelled; anything else finishes on its own.`,
+        'Close',
+      );
+      if (!ok || !tabs.list.some((t) => t.id === id)) return;
+      if (tab.repo.cancellable) await ipc.repoCancel(tab.repo.id).catch(() => {});
+    }
     const closed = tabs.close(id);
     if (closed?.kind === 'repo') void ipc.repoClose(closed.repo.id);
     this.persist();
@@ -88,8 +100,11 @@ class Workspace {
   async #openTabs(state: AppState | null) {
     const paths = state?.open_tabs ?? [];
     for (const p of paths) {
-      tabs.openManager();
-      if (!(await this.openRepository(p))) tabs.close(tabs.activeId!);
+      // Each opens in its own placeholder, whichever tab is clicked meanwhile.
+      const placeholder = tabs.openManager().id;
+      const opened = await this.openRepository(p, placeholder);
+      // Failed, or already open: the placeholder goes.
+      if (!opened || tabs.list.find((t) => t.id === placeholder)?.kind === 'manager') tabs.close(placeholder);
     }
     if (tabs.list.length === 0) tabs.openManager();
     const active = state?.active_tab;

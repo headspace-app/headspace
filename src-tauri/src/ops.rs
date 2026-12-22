@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use headspace_git::cli::{Git, Outcome};
 use headspace_git::{
@@ -16,7 +17,7 @@ use crate::accounts::{Hosting, hosted_remotes};
 use crate::askpass::{self, Askpass};
 use crate::commands::{CmdResult, CommandError, blocking};
 use crate::config::AppConfig;
-use crate::repo::Repos;
+use crate::repo::{Repos, Session};
 use crate::working::context;
 
 /// Fetch all remotes in the background (automatic fetch): no progress, no prompts (only
@@ -28,11 +29,11 @@ pub async fn repo_fetch_quietly(
     askpass: State<'_, Arc<Askpass>>,
     id: u32,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
-    let scope = scope_of(&repos, id, false)?;
+    let (dir, git) = context(&repos, &config, id)?;
+    let session = repos.get(id)?;
     let askpass = askpass.inner().clone();
     blocking(move || {
-        let prompts = askpass::Session::start(askpass, scope)?;
+        let prompts = askpass::Session::start(askpass, scope_of(&session, false))?;
         let git = git.with_env(prompts.env());
         git.fetch(
             &dir,
@@ -51,12 +52,9 @@ pub async fn repo_fetch_quietly(
 
 /// Who may answer an operation's credential prompts: the accounts of the servers the
 /// repository's remotes and submodules are on.
-fn scope_of(repos: &Repos, id: u32, interactive: bool) -> CmdResult<askpass::Scope> {
-    let urls = repos.get(id)?.repo.lock().connection_urls();
-    Ok(askpass::Scope::for_urls(
-        interactive,
-        urls.iter().map(String::as_str),
-    ))
+fn scope_of(session: &Session, interactive: bool) -> askpass::Scope {
+    let urls = session.repo.lock().connection_urls();
+    askpass::Scope::for_urls(interactive, urls.iter().map(String::as_str))
 }
 
 /// Run a network operation: credential prompts go to the UI, progress lines to `progress`,
@@ -69,18 +67,24 @@ pub(crate) async fn network<T: Send + 'static>(
     progress: Channel<String>,
     f: impl FnOnce(&Git, &Path, Progress) -> headspace_git::Result<T> + Send + 'static,
 ) -> CmdResult<T> {
-    let (dir, _, git) = context(repos, config, id)?;
-    let scope = scope_of(repos, id, true)?;
+    let (dir, git) = context(repos, config, id)?;
     let session = repos.get(id)?;
     let askpass = askpass.clone();
+    static NEXT_OPERATION: AtomicU64 = AtomicU64::new(1);
+    let op = NEXT_OPERATION.fetch_add(1, Ordering::Relaxed);
     blocking(move || {
-        let prompts = askpass::Session::start(askpass, scope)?;
+        let scope = scope_of(&session, true);
+        let prompts = askpass::Session::start(askpass.clone(), scope.clone())?;
         let git = git.with_env(prompts.env());
         let mut line = |l: &str| {
             let _ = progress.send(l.to_owned());
         };
         let s = session.clone();
-        let mut started = move |r| *s.running.lock() = Some(r);
+        // An operation may run git several times (fetch, then merge): the latest is the one
+        // to cancel. Other operations on the repository keep their own.
+        let mut started = move |r| {
+            s.running.lock().insert(op, r);
+        };
         let result = f(
             &git,
             &dir,
@@ -89,9 +93,22 @@ pub(crate) async fn network<T: Send + 'static>(
                 started: &mut started,
             },
         );
-        *session.running.lock() = None;
+        session.running.lock().remove(&op);
         drop(prompts);
-        Ok(result?)
+        match result {
+            Ok(v) => Ok(v),
+            Err(e) if askpass::is_sign_in_failure(&e.to_string()) => {
+                let refused = askpass.sign_in_failed(&scope);
+                if refused.is_empty() {
+                    return Err(e.into());
+                }
+                Err(CommandError::Other(format!(
+                    "{e}\n\nThe token of your account for {} was refused (revoked or expired?). Sign in again in Settings → Accounts; until then you'll be asked for a password.",
+                    refused.join(", ")
+                )))
+            }
+            Err(e) => Err(e.into()),
+        }
     })
     .await
 }
@@ -103,13 +120,14 @@ pub(crate) async fn local<T: Send + 'static>(
     id: u32,
     f: impl FnOnce(&Git, &Path) -> headspace_git::Result<T> + Send + 'static,
 ) -> CmdResult<T> {
-    let (dir, _, git) = context(repos, config, id)?;
+    let (dir, git) = context(repos, config, id)?;
     blocking(move || Ok(f(&git, &dir)?)).await
 }
 
 /// The operation in progress (merge, rebase, …), if any.
-fn state(repos: &Repos, id: u32) -> CmdResult<String> {
-    let op = repos.get(id)?.repo.lock().operation()?;
+async fn state(repos: &Repos, id: u32) -> CmdResult<String> {
+    let s = repos.get(id)?;
+    let op = blocking(move || Ok(s.repo.lock().operation()?)).await?;
     op.map(|o| o.state.to_owned()).ok_or_else(|| {
         CommandError::Other("No merge, rebase or cherry-pick is in progress.".into())
     })
@@ -155,7 +173,8 @@ pub async fn repo_checkout_pull_request(
     branch: String,
     progress: Channel<String>,
 ) -> CmdResult<bool> {
-    let hosted = hosted_remotes(&repos, &hosting, id)?
+    let hosted = hosted_remotes(&repos, &hosting, id)
+        .await?
         .into_iter()
         .find(|r| r.remote == remote);
     let (from, refname) = match hosted.as_ref().and_then(|r| r.service) {
@@ -247,7 +266,8 @@ pub async fn repo_push_refs(
 /// Stop the repository's running network operation.
 #[tauri::command]
 pub fn repo_cancel(repos: State<'_, Repos>, id: u32) -> CmdResult {
-    if let Some(r) = repos.get(id)?.running.lock().take() {
+    let running: Vec<_> = repos.get(id)?.running.lock().drain().collect();
+    for (_, r) in running {
         r.cancel();
     }
     Ok(())
@@ -391,7 +411,7 @@ pub async fn repo_continue(
     config: State<'_, AppConfig>,
     id: u32,
 ) -> CmdResult<Outcome> {
-    let state = state(&repos, id)?;
+    let state = state(&repos, id).await?;
     local(&repos, &config, id, move |g, d| {
         g.continue_operation(d, &state)
     })
@@ -413,7 +433,7 @@ pub async fn repo_abort(
     config: State<'_, AppConfig>,
     id: u32,
 ) -> CmdResult {
-    let state = state(&repos, id)?;
+    let state = state(&repos, id).await?;
     local(&repos, &config, id, move |g, d| {
         g.abort_operation(d, &state)
     })

@@ -18,7 +18,7 @@ use crate::patch;
 use crate::service::enc;
 use crate::time::parse_time;
 
-const MAX_PAGES: usize = 10;
+const MAX_PAGES: usize = 30;
 
 fn api(msg: impl std::fmt::Display) -> HostingError {
     HostingError::Api(format!("Bitbucket: {msg}"))

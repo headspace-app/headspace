@@ -28,8 +28,19 @@
   /** Display position of history row `index` (-1 when filtered out). */
   const positionOf = (index: number) => (filtered ? filtered.indexOf(index) : index);
 
-  const first = $derived(Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN));
-  const last = $derived(Math.min(total, Math.ceil((scrollTop + viewHeight) / ROW) + OVERSCAN));
+  // Browsers stop at a page height of some millions of pixels (about 1.2M rows). Past
+  // that the scroll area is shorter than the list, and a pixel of scrolling moves further:
+  // `top` is where the view starts in the full list.
+  const MAX_HEIGHT = 8_000_000;
+  const fullHeight = $derived(total * ROW);
+  const height = $derived(Math.min(fullHeight, MAX_HEIGHT));
+  const ratio = $derived(height > viewHeight ? Math.max(1, (fullHeight - viewHeight) / (height - viewHeight)) : 1);
+  const top = $derived(scrollTop * ratio);
+  /** Scroll so the view starts at `y` in the full list. */
+  const scrollToY = (y: number) => (el.scrollTop = y / ratio);
+
+  const first = $derived(Math.max(0, Math.floor(top / ROW) - OVERSCAN));
+  const last = $derived(Math.min(total, Math.ceil((top + viewHeight) / ROW) + OVERSCAN));
   const visible = $derived(Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i));
   const graphWidth = $derived(filtered ? 8 : Math.min(repo.maxWidth, 24) * LANE + 8);
 
@@ -37,13 +48,14 @@
     if (!el) return;
     const position = positionOf(index);
     if (position < 0) return;
-    const top = position * ROW;
-    if (center && (top < el.scrollTop || top + ROW > el.scrollTop + el.clientHeight)) {
-      el.scrollTop = top - el.clientHeight / 2 + ROW / 2;
-    } else if (top < el.scrollTop) {
-      el.scrollTop = top;
-    } else if (top + ROW > el.scrollTop + el.clientHeight) {
-      el.scrollTop = top + ROW - el.clientHeight;
+    const y = position * ROW;
+    const now = el.scrollTop * ratio;
+    if (center && (y < now || y + ROW > now + el.clientHeight)) {
+      scrollToY(y - el.clientHeight / 2 + ROW / 2);
+    } else if (y < now) {
+      scrollToY(y);
+    } else if (y + ROW > now + el.clientHeight) {
+      scrollToY(y + ROW - el.clientHeight);
     }
   }
 
@@ -94,7 +106,7 @@
   {:else if filtered && filtered.length === 0}
     <div class="empty">No matching commits</div>
   {/if}
-  <div class="spacer" style:height="{total * ROW}px">
+  <div class="spacer" style:height="{height}px">
     {#each visible as p (rowAt(p))}
       {@const i = rowAt(p)}
       {@const row = repo.row(i)}
@@ -104,7 +116,7 @@
         role="option"
         tabindex="-1"
         aria-selected={repo.multi.size ? repo.multi.has(i) : repo.selectedIndex === i}
-        style:top="{p * ROW}px"
+        style:top="{p * ROW - top + scrollTop}px"
         onmousedown={(e) => {
           // Right-click on a selected commit keeps the selection for its menu.
           if (e.button === 2 && repo.multi.has(i)) return;

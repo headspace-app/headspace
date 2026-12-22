@@ -86,6 +86,9 @@ pub struct Askpass {
     known: Known,
     pending: Mutex<HashMap<u64, mpsc::Sender<Option<String>>>>,
     next: AtomicU64,
+    /// Account answers a server refused (server → a hash of the answer): not offered
+    /// again, so the user is asked instead, until the account gets a new token.
+    refused: Mutex<HashMap<String, u64>>,
 }
 
 impl Askpass {
@@ -98,17 +101,22 @@ impl Askpass {
             known: Box::new(known),
             pending: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
+            refused: Mutex::new(HashMap::new()),
         })
     }
 
     /// Answer from a signed-in account (only for `servers`, the ones this operation
     /// connects to), or ask the user and wait for the answer (`None` when cancelled or timed
     /// out).
-    fn ask(&self, prompt: &str, interactive: bool, servers: &[String]) -> Option<String> {
-        if let Some(answer) = git_question(prompt)
-            .filter(|(_, host)| servers.contains(host))
-            .and_then(|(f, host)| (self.known)(f, &host))
+    fn ask(&self, prompt: &str, interactive: bool, scope: &Scope) -> Option<String> {
+        if let Some((field, host)) =
+            git_question(prompt).filter(|(_, host)| scope.servers.contains(host))
+            && let Some(answer) = (self.known)(field, &host)
+            && (field == Field::Username || self.refused.lock().get(&host) != Some(&hash(&answer)))
         {
+            if field == Field::Password {
+                scope.answered.lock().push((host, hash(&answer)));
+            }
             return Some(answer);
         }
         if !interactive {
@@ -129,6 +137,23 @@ impl Askpass {
         let answer = rx.recv_timeout(ANSWER_TIMEOUT).ok().flatten();
         self.pending.lock().remove(&request);
         answer
+    }
+
+    /// The operation failed signing in: the account answers it gave are refused (the token
+    /// was revoked or expired), and the user is asked from now on. Returns those servers.
+    pub fn sign_in_failed(&self, scope: &Scope) -> Vec<String> {
+        let answered = std::mem::take(&mut *scope.answered.lock());
+        let mut refused = self.refused.lock();
+        let mut hosts: Vec<String> = answered
+            .into_iter()
+            .map(|(host, h)| {
+                refused.insert(host.clone(), h);
+                host
+            })
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        hosts
     }
 
     pub fn answer(&self, request: u64, answer: Option<String>) {
@@ -263,7 +288,7 @@ fn serve(
     reader.read_line(&mut got)?;
     reader.read_line(&mut prompt)?;
     let answer = if got.trim_end() == token {
-        askpass.ask(&prompt, scope.interactive, &scope.servers)
+        askpass.ask(&prompt, scope.interactive, scope)
     } else {
         None
     };
@@ -309,6 +334,31 @@ pub struct Scope {
     /// The servers (as [`https_server`] names them) the operation connects to: only their
     /// accounts answer, so a hook or helper git runs can't ask for another server's token.
     pub servers: Arc<Vec<String>>,
+    /// Servers an account answered a password for in this operation (with a hash of it).
+    answered: Arc<Mutex<Vec<(String, u64)>>>,
+}
+
+/// Whether git's error says signing in failed.
+pub fn is_sign_in_failure(message: &str) -> bool {
+    let m = message.to_lowercase();
+    [
+        "authentication failed",
+        "invalid username or password",
+        "401",
+        "403",
+        "could not read username",
+        "could not read password",
+        "bad credentials",
+    ]
+    .iter()
+    .any(|p| m.contains(p))
+}
+
+fn hash(s: &str) -> u64 {
+    use std::hash::DefaultHasher;
+    let mut h = DefaultHasher::new();
+    h.write(s.as_bytes());
+    h.finish()
 }
 
 impl Scope {
@@ -320,6 +370,7 @@ impl Scope {
         Self {
             interactive,
             servers: Arc::new(servers),
+            answered: Arc::default(),
         }
     }
 }
@@ -527,8 +578,8 @@ mod tests {
     fn answers_from_accounts_without_asking() {
         // The user would answer "typed"; the account answers first for github.com only.
         let a = answering(Some("typed"));
-        let servers = vec!["github.com".to_owned(), "gitlab.com".to_owned()];
-        let ask = |p, interactive| a.ask(p, interactive, &servers);
+        let scope = Scope::for_urls(true, ["https://github.com/o/r", "https://gitlab.com/o/r"]);
+        let ask = |p, interactive| a.ask(p, interactive, &scope);
         let gh = "Password for 'https://me@github.com': ";
         let other = "Password for 'https://gitlab.com': ";
         assert_eq!(ask(gh, true).as_deref(), Some("account-token"));
@@ -542,8 +593,21 @@ mod tests {
         assert_eq!(ask(other, false), None);
         // Not a server this operation connects to (a hook asking for it): never the
         // account's token.
-        assert_eq!(a.ask(gh, false, &["gitlab.com".to_owned()]), None);
-        assert_eq!(a.ask(gh, true, &[]).as_deref(), Some("typed"));
+        let gitlab_only = Scope::for_urls(false, ["https://gitlab.com/o/r"]);
+        assert_eq!(a.ask(gh, false, &gitlab_only), None);
+        assert_eq!(
+            a.ask(gh, true, &Scope::for_urls(true, [])).as_deref(),
+            Some("typed")
+        );
+
+        // The server refused the account's token: the user is asked from then on.
+        assert_eq!(a.sign_in_failed(&scope), vec!["github.com".to_owned()]);
+        let next = Scope::for_urls(true, ["https://github.com/o/r"]);
+        assert_eq!(a.ask(gh, true, &next).as_deref(), Some("typed"));
+        assert!(is_sign_in_failure(
+            "fatal: Authentication failed for 'https://github.com/o/r/'"
+        ));
+        assert!(!is_sign_in_failure("fatal: couldn't find remote ref main"));
     }
 
     fn round_trip(session: &Session) -> (Option<String>, Option<String>) {

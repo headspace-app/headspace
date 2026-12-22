@@ -29,13 +29,31 @@ impl Default for Git {
 #[derive(Clone)]
 pub struct Running {
     child: Arc<Mutex<Child>>,
+    pid: u32,
     cancelled: Arc<AtomicBool>,
 }
 
 impl Running {
+    /// Stop git and what it started (ssh, git-remote-https, credential helpers, askpass):
+    /// they hold its output open, and would keep a cancelled operation waiting.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
-        if let Ok(mut c) = self.child.lock() {
+        #[cfg(unix)]
+        // SAFETY: a plain system call; the process group is git's own (see `run_progress`).
+        unsafe {
+            libc::kill(-(self.pid as libc::pid_t), libc::SIGTERM);
+        }
+        #[cfg(windows)]
+        {
+            let mut c = Command::new("taskkill");
+            c.args(["/T", "/F", "/PID", &self.pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            hide_console(&mut c);
+            let _ = c.status();
+        }
+        // Without waiting for the reader, which holds the lock while git exits.
+        if let Ok(mut c) = self.child.try_lock() {
             let _ = c.kill();
         }
     }
@@ -114,9 +132,13 @@ impl Git {
         if let Some(d) = dir {
             cmd.current_dir(d);
         }
+        // Its own process group, so cancelling stops the processes it starts too.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         let mut child = cmd
             .spawn()
             .map_err(|e| Error::Cli(format!("could not run {}: {e}", self.executable.display())))?;
+        let pid = child.id();
         let stderr = child.stderr.take().expect("piped");
         let mut stdout = child.stdout.take().expect("piped");
         // Read stdout on its own thread so a full pipe never stalls git.
@@ -127,6 +149,7 @@ impl Git {
         });
         let running = Running {
             child: Arc::new(Mutex::new(child)),
+            pid,
             cancelled: Arc::new(AtomicBool::new(false)),
         };
         started(running.clone());
@@ -232,7 +255,14 @@ pub fn error_lines(output: &str) -> String {
 
 fn is_progress(line: &str) -> bool {
     let l = line.strip_prefix("remote: ").unwrap_or(line);
-    l.contains('%')
+    // "Receiving objects:  45% (450/1000), 1.2 MiB | 2 MiB/s": a percentage after a colon.
+    // Not any line with a % in it, as an error message may have one.
+    let counting = l.split_once(": ").is_some_and(|(_, rest)| {
+        let rest = rest.trim_start();
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        digits > 0 && rest[digits..].starts_with("% (")
+    });
+    counting
         || l.ends_with(", done.")
         || l.starts_with("Enumerating objects")
         || l.starts_with("Total ")
@@ -417,6 +447,19 @@ pub fn clone_dir_name(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_lines() {
+        assert!(is_progress(
+            "Receiving objects:  45% (450/1000), 1.2 MiB | 2 MiB/s"
+        ));
+        assert!(is_progress("remote: Counting objects: 100% (3/3), done."));
+        assert!(is_progress("Resolving deltas: 100% (2/2), done."));
+        assert!(!is_progress(
+            "error: pathspec '50%-off.txt' did not match any file(s) known to git"
+        ));
+        assert!(!is_progress("remote: Quota 95% used: push rejected"));
+    }
 
     #[test]
     fn config_through_the_environment() {

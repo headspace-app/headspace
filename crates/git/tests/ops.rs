@@ -593,3 +593,35 @@ fn force_push_refuses_commits_only_fetched() {
     quiet(|p| g.push(&r.b, &force, p)).0.unwrap();
     let _ = &r.server;
 }
+
+#[test]
+fn cancel_stops_what_git_started() {
+    let dir = repo();
+    let d = dir.path();
+    let g = Git::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let started = std::time::Instant::now();
+    let worker = {
+        let d = d.to_path_buf();
+        std::thread::spawn(move || {
+            // A shell alias: git starts sh, which starts sleep (a grandchild holding the
+            // output pipe open, as ssh or a credential helper would).
+            g.run_progress(
+                Some(&d),
+                &["-c", "alias.slow=!sh -c 'sleep 30; echo done'", "slow"],
+                &mut |_| {},
+                &mut |r| tx.send(r).unwrap(),
+            )
+        })
+    };
+    let running = rx.recv().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    running.cancel();
+    let result = worker.join().unwrap();
+    assert!(result.unwrap_err().to_string().contains("Cancelled"));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}

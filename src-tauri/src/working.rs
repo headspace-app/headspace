@@ -14,21 +14,16 @@ use crate::commands::{CmdResult, CommandError, blocking};
 use crate::config::AppConfig;
 use crate::repo::Repos;
 
-/// The repository's working directory, whether it has commits, and the `git` to run.
-pub(crate) fn context(
-    repos: &Repos,
-    config: &AppConfig,
-    id: u32,
-) -> CmdResult<(PathBuf, bool, Git)> {
+/// The repository's working directory and the `git` to run. Doesn't wait for the
+/// repository (another command may hold it for a while, loading history).
+pub(crate) fn context(repos: &Repos, config: &AppConfig, id: u32) -> CmdResult<(PathBuf, Git)> {
     let s = repos.get(id)?;
-    let info = s.repo.lock().info()?;
-    if info.bare {
+    if s.bare {
         return Err(CommandError::Other(
             "This repository has no working copy.".into(),
         ));
     }
-    let git = config.git();
-    Ok((info.path, !info.head.unborn, git))
+    Ok((s.path.clone(), config.git()))
 }
 
 #[tauri::command]
@@ -100,7 +95,7 @@ pub async fn repo_stage(
     id: u32,
     paths: Vec<String>,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || Ok(git.stage(&dir, &paths)?)).await
 }
 
@@ -111,8 +106,13 @@ pub async fn repo_unstage(
     id: u32,
     paths: Vec<String>,
 ) -> CmdResult {
-    let (dir, has_head, git) = context(&repos, &config, id)?;
-    blocking(move || Ok(git.unstage(&dir, &paths, has_head)?)).await
+    let (dir, git) = context(&repos, &config, id)?;
+    let s = repos.get(id)?;
+    blocking(move || {
+        let has_head = !s.repo.lock().info()?.head.unborn;
+        Ok(git.unstage(&dir, &paths, has_head)?)
+    })
+    .await
 }
 
 /// Throw away unstaged changes to whole files; untracked files are deleted.
@@ -123,7 +123,7 @@ pub async fn repo_discard(
     id: u32,
     paths: Vec<String>,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     let s = repos.get(id)?;
     blocking(move || {
         let status = s.repo.lock().status()?;
@@ -195,7 +195,7 @@ pub async fn repo_apply_lines(
     action: LineAction,
     lines: Vec<LineRef>,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     let s = repos.get(id)?;
     blocking(move || {
         let Some(patch) = s.repo.lock().partial_patch(&path, action, &lines)? else {
@@ -222,7 +222,7 @@ pub async fn repo_create_commit(
     if message.trim().is_empty() {
         return Err(CommandError::Other("Enter a commit message.".into()));
     }
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || {
         git.commit(&dir, &message, amend)
             .map(drop)
@@ -253,7 +253,7 @@ pub async fn repo_stash_save(
     include_untracked: bool,
     keep_index: bool,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || Ok(git.stash_push(&dir, &message, include_untracked, keep_index)?)).await
 }
 
@@ -266,7 +266,7 @@ pub async fn repo_stash_apply(
     oid: String,
     pop: bool,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || Ok(git.stash_apply(&dir, index, &oid, pop)?)).await
 }
 
@@ -278,7 +278,7 @@ pub async fn repo_stash_drop(
     index: usize,
     oid: String,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || Ok(git.stash_drop(&dir, index, &oid)?)).await
 }
 
@@ -289,7 +289,7 @@ pub async fn repo_switch_branch(
     id: u32,
     branch: String,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || Ok(git.switch_branch(&dir, &branch)?)).await
 }
 
@@ -301,7 +301,7 @@ pub async fn repo_ignore(
     id: u32,
     pattern: String,
 ) -> CmdResult {
-    let (dir, _, _) = context(&repos, &config, id)?;
+    let (dir, _) = context(&repos, &config, id)?;
     let pattern = pattern.trim().to_owned();
     if pattern.is_empty() || pattern.contains('\n') {
         return Err(CommandError::Other("Enter one pattern.".into()));
@@ -331,7 +331,7 @@ pub async fn repo_reveal(
     id: u32,
     path: String,
 ) -> CmdResult {
-    let (dir, _, _) = context(&repos, &config, id)?;
+    let (dir, _) = context(&repos, &config, id)?;
     let full = if path.is_empty() {
         dir
     } else {

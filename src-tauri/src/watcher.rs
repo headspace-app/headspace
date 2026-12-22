@@ -1,5 +1,6 @@
 //! Watches an open repository and tells the UI what changed: refs (branches, HEAD, index)
-//! or working-copy files. Events are debounced so a checkout or build sends one update.
+//! or working-copy files. Events are debounced so a checkout or build sends one update, and
+//! changes git ignores (build output, node_modules) send none.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -28,6 +29,15 @@ pub fn watch(app: AppHandle, id: u32, workdir: &Path, git_dir: &Path) -> Option<
         .canonicalize()
         .unwrap_or_else(|_| git_dir.to_owned());
     let git_dir_for_events = git_dir.clone();
+    let root = workdir
+        .canonicalize()
+        .unwrap_or_else(|_| workdir.to_owned());
+    // Its own handle, for ignore rules: the session's is often busy.
+    let ignores = headspace_git::Repository::open(workdir).ok();
+    let ignored = move |path: &Path| match (&ignores, path.strip_prefix(&root)) {
+        (Some(r), Ok(rel)) => !rel.as_os_str().is_empty() && r.is_ignored(rel),
+        _ => false,
+    };
     let handler = move |res: DebounceEventResult| {
         let (mut refs, mut files) = (false, false);
         let events = match res {
@@ -40,11 +50,14 @@ pub fn watch(app: AppHandle, id: u32, workdir: &Path, git_dir: &Path) -> Option<
             Ok(_) | Err(_) => return,
         };
         for e in events {
+            if refs && files {
+                break;
+            }
             let path = e.path.canonicalize().unwrap_or(e.path);
             match classify(&path, &git_dir_for_events) {
                 Change::Refs => refs = true,
-                Change::Files => files = true,
-                Change::Ignore => {}
+                Change::Files if !files && !ignored(&path) => files = true,
+                Change::Files | Change::Ignore => {}
             }
         }
         if refs || files {
@@ -67,18 +80,30 @@ pub fn watch(app: AppHandle, id: u32, workdir: &Path, git_dir: &Path) -> Option<
         }
     };
     let watcher = debouncer.watcher();
-    if let Err(e) = watcher.watch(workdir, RecursiveMode::Recursive) {
-        tracing::warn!(error = %e, path = %workdir.display(), "could not watch repository");
-        return None;
-    }
+    let workdir_watched = match watcher.watch(workdir, RecursiveMode::Recursive) {
+        Ok(()) => true,
+        Err(e) => {
+            // Too many folders for the system's limit (Linux inotify, with a big
+            // node_modules): still follow branches and commits; files refresh when the
+            // window comes back to the front.
+            tracing::warn!(error = %e, path = %workdir.display(), "could not watch the working copy; watching the git directory only");
+            let _ = watcher.unwatch(workdir);
+            false
+        }
+    };
     // Linked worktrees and separate git dirs live outside the working copy.
-    if !git_dir.starts_with(
+    let inside = git_dir.starts_with(
         workdir
             .canonicalize()
             .unwrap_or_else(|_| workdir.to_owned()),
-    ) && let Err(e) = watcher.watch(&git_dir, RecursiveMode::Recursive)
+    );
+    if (!inside || !workdir_watched)
+        && let Err(e) = watcher.watch(&git_dir, RecursiveMode::Recursive)
     {
         tracing::warn!(error = %e, "could not watch git directory");
+        if !workdir_watched {
+            return None;
+        }
     }
     Some(debouncer)
 }

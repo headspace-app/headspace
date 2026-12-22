@@ -82,7 +82,7 @@ pub async fn repo_worktree_folder(
     id: u32,
     branch: String,
 ) -> CmdResult<String> {
-    let (dir, _, _) = context(&repos, &config, id)?;
+    let (dir, _) = context(&repos, &config, id)?;
     let path = headspace_git::worktree_folder(&dir, &branch)?;
     Ok(path.to_string_lossy().into_owned())
 }
@@ -154,7 +154,7 @@ pub async fn repo_lfs_info(
     config: State<'_, AppConfig>,
     id: u32,
 ) -> CmdResult<LfsInfo> {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || Ok(git.lfs_info(&dir))).await
 }
 

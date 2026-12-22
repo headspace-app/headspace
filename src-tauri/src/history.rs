@@ -19,7 +19,7 @@ pub async fn repo_cherry_pick(
     no_commit: bool,
     mainline: bool,
 ) -> CmdResult<Outcome> {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || Ok(git.cherry_pick(&dir, &oids, no_commit, mainline)?)).await
 }
 
@@ -32,7 +32,7 @@ pub async fn repo_revert(
     no_commit: bool,
     mainline: bool,
 ) -> CmdResult<Outcome> {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || Ok(git.revert(&dir, &oids, no_commit, mainline)?)).await
 }
 
@@ -44,7 +44,7 @@ pub async fn repo_reset(
     rev: String,
     mode: ResetMode,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     blocking(move || Ok(git.reset(&dir, &rev, mode)?)).await
 }
 
@@ -69,7 +69,7 @@ pub async fn repo_rebase_interactive(
     steps: Vec<RebaseStep>,
     autostash: bool,
 ) -> CmdResult<Outcome> {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     let work = repos
         .get(id)?
         .repo
@@ -89,7 +89,7 @@ pub async fn repo_blame(
     path: String,
     rev: Option<String>,
 ) -> CmdResult<Blame> {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     inside(&dir, &path)?;
     blocking(move || Ok(git.blame(&dir, rev.as_deref(), &path)?)).await
 }
@@ -102,7 +102,7 @@ pub async fn repo_file_history(
     path: String,
     rev: Option<String>,
 ) -> CmdResult<Vec<FileRevision>> {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     inside(&dir, &path)?;
     blocking(move || Ok(git.file_history(&dir, rev.as_deref(), &path)?)).await
 }
@@ -135,7 +135,7 @@ pub async fn repo_read_file(
     id: u32,
     path: String,
 ) -> CmdResult<String> {
-    let (dir, _, _) = context(&repos, &config, id)?;
+    let (dir, _) = context(&repos, &config, id)?;
     let full = inside_real(&dir, &path)?;
     blocking(move || {
         let bytes = std::fs::read(&full)
@@ -158,7 +158,7 @@ pub async fn repo_resolve_file(
     path: String,
     content: String,
 ) -> CmdResult {
-    let (dir, _, git) = context(&repos, &config, id)?;
+    let (dir, git) = context(&repos, &config, id)?;
     let full = inside_real(&dir, &path)?;
     blocking(move || {
         std::fs::write(&full, content)

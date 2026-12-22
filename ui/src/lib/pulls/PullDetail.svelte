@@ -171,6 +171,7 @@
 
   {#if pulls.tab === 'overview'}
     <div class="overview">
+      {#each view.problems ?? [] as p (p)}<p class="muted">{p}</p>{/each}
       <section>
         <h3>Description</h3>
         {#if d.body.trim()}
@@ -259,6 +260,7 @@
       {:else}
         <p class="muted pad">No commits.</p>
       {/each}
+      {#if d.commits > view.commits.length}<p class="muted pad">{serviceName(remote.service)} lists the first {view.commits.length} of {d.commits} commits.</p>{/if}
     </div>
   {:else}
     <div class="files">

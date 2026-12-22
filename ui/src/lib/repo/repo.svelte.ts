@@ -268,6 +268,8 @@ export class RepoTab {
     this.busy = true;
     this.notice = null;
     try {
+      // After a background fetch, which may be writing the same refs.
+      await this.#background;
       this.#outcome(await op());
       return true;
     } catch (e) {
@@ -278,6 +280,19 @@ export class RepoTab {
       this.busy = false;
       await this.refresh({ refs, files: true });
     }
+  }
+
+  /** The automatic fetch in progress: operations wait for it. */
+  #background: Promise<void> | null = null;
+
+  /** Fetch in the background (signed-in accounts only, nobody asked), unless busy. */
+  fetchQuietly() {
+    if (this.busy || this.#background) return;
+    this.#background = ipc
+      .repoFetchQuietly(this.id)
+      .then(() => this.refresh({ refs: true, files: false }))
+      .catch(() => {})
+      .finally(() => (this.#background = null));
   }
 
   /** A network operation: shows `label` then git's progress, and can be cancelled. */

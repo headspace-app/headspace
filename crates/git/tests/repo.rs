@@ -301,3 +301,14 @@ fn case_problems_on_a_case_insensitive_disk() {
     assert!(staged.contains("src/Login.rs"), "{staged}");
     assert!(!staged.contains("\tM\t"), "{staged}");
 }
+
+#[test]
+fn ignored_paths() {
+    let dir = sample();
+    let d = dir.path();
+    write(d, ".gitignore", "target/\n*.log\n");
+    let r = Repository::open(d).unwrap();
+    assert!(r.is_ignored(Path::new("target/debug/app")));
+    assert!(r.is_ignored(Path::new("build.log")));
+    assert!(!r.is_ignored(Path::new("src/lib.rs")));
+}

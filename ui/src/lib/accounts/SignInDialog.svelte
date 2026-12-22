@@ -138,7 +138,7 @@
         <label class="field">
           <span class="legend">Server</span>
           <input type="text" bind:value={host} placeholder={defaultHost(service)} spellcheck="false" autocomplete="off" />
-          {#if ownServer}<span class="hint">{service === 'github' ? 'GitHub Enterprise' : 'Self-managed GitLab'}: the server's name, like {service}.example.com.</span>{/if}
+          {#if ownServer}<span class="hint">{service === 'github' ? 'GitHub Enterprise' : 'Self-managed GitLab'}: the server's name, like {service}.example.com, with its path if it has one (example.com/{service}).</span>{/if}
         </label>
       {:else}
         <label class="field">

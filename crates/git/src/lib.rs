@@ -114,6 +114,12 @@ impl Repository {
         Ok(Self { repo })
     }
 
+    /// Whether git ignores this path (relative to the working directory); paths inside an
+    /// ignored folder are ignored too.
+    pub fn is_ignored(&self, rel: &Path) -> bool {
+        self.repo.is_path_ignored(rel).unwrap_or(false)
+    }
+
     pub fn workdir(&self) -> PathBuf {
         native_path(self.repo.workdir().unwrap_or_else(|| self.repo.path()))
     }

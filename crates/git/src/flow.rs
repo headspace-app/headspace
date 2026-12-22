@@ -267,6 +267,44 @@ impl Git {
                 "Commit or stash your changes before finishing.".into(),
             ));
         }
+        // Check everything the merges need first, so a missing branch or a taken tag
+        // doesn't stop the finish halfway (merged into main, not into develop).
+        let targets = match kind {
+            FlowKind::Feature | FlowKind::Bugfix => vec![c.develop.clone()],
+            FlowKind::Hotfix => vec![
+                c.main.clone(),
+                self.flow_open_release(dir, c)
+                    .unwrap_or_else(|| c.develop.clone()),
+            ],
+            _ => vec![c.main.clone(), c.develop.clone()],
+        };
+        for t in &targets {
+            if !self.branch_exists(dir, t) {
+                return Err(Error::Cli(format!(
+                    "There is no branch {t:?} to merge {branch} into."
+                )));
+            }
+        }
+        if matches!(kind, FlowKind::Release | FlowKind::Hotfix) {
+            let tag = format!("{}{name}", c.version_tag);
+            let taken = self
+                .run(
+                    dir,
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "--quiet",
+                        &format!("refs/tags/{}", arg(&tag, "tag")?),
+                    ],
+                    None,
+                )
+                .is_ok();
+            if taken {
+                return Err(Error::Cli(format!(
+                    "The tag {tag} already exists: delete it or finish with another name."
+                )));
+            }
+        }
         let delete = |then: &str| {
             if keep {
                 then.to_owned()

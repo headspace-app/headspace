@@ -61,6 +61,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - Reset and fast-forward work when a branch shares its name with a folder or a tag; ignore patterns escape `[`, `*`, `?` and `\`.
 - Many tabs shrink instead of sliding under the window buttons.
 
+### Robustness and speed
+
+- Saving hidden branches, listing hosted remotes and pull request defaults no longer freeze the window while the repository is busy loading history.
+- Opening a repository sets up its file watcher in the background. Changes git ignores (build output, `node_modules`) no longer refresh the window. When the system can't watch that many folders (Linux), branches and commits are still followed.
+- Cancel stops what git started too (ssh, credential helpers), so it takes effect at once. Two network operations in one repository can each be cancelled.
+- An account token the server refuses (revoked or expired) is no longer offered again: you're asked for a password, and told to sign in again.
+- Pull requests show even when reviews or comments can't be read, saying what's missing. Files, commits and comments are read up to 3,000, with a note when there are more.
+- GitLab and GitHub Enterprise servers served under a path (`example.com/gitlab`) can be signed in to.
+- The commit list scrolls through repositories with more than about a million commits.
+- The case check is fast in big folders, and recording a case change works for file names with `*` or `?`.
+- Error messages with a `%` in them are no longer hidden as progress.
+- Automatic fetch no longer runs alongside your own operations. Closing a tab that is still working asks first.
+- Reopening tabs at launch puts each repository in its own tab, even when another tab is clicked meanwhile.
+- Context menus are freed after use.
+- Finishing a git flow branch checks that the branches exist and the tag is free before merging anything.
+
 ### Platforms and releases
 
 - On macOS and Windows, a repository opened with its path in another case (`~/code/app` for `~/Code/App`) is recognized as the same one, and the recent list keeps one entry for it.

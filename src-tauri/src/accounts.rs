@@ -80,7 +80,7 @@ impl Hosting {
     /// The user name and token for git over HTTPS to `host` (blocking: may read the password
     /// store). `None` without an account, or when its token can't be read.
     pub(crate) fn credentials(&self, host: &str) -> Option<(String, String)> {
-        let account = self.accounts.read().for_host(host).cloned()?;
+        let account = self.accounts.read().for_server(host).cloned()?;
         let user = service_of(account.provider)
             .git_user()
             .map_or_else(|| account.login.clone(), str::to_owned);
@@ -167,17 +167,31 @@ fn clean_host(host: &str) -> CmdResult<String> {
         .strip_prefix("https://")
         .or_else(|| h.strip_prefix("http://"))
         .unwrap_or(h);
-    let h = h.split('/').next().unwrap_or_default().to_lowercase();
+    // A server, and the path it's served under if not at the root (corp.example/gitlab).
+    let (server, path) = h.split_once('/').unwrap_or((h, ""));
+    let server = server.to_lowercase();
     // As remotes and git's prompts name it: the port only when it isn't https's own.
-    let h = h.strip_suffix(":443").map(str::to_owned).unwrap_or(h);
-    if h.is_empty()
-        || !h
+    let server = server
+        .strip_suffix(":443")
+        .map(str::to_owned)
+        .unwrap_or(server);
+    let path = path.trim_matches('/');
+    if server.is_empty()
+        || !server
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c))
+        || !path
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._~/".contains(c))
+        || path.split('/').any(|s| s == "." || s == "..")
     {
         return Err(CommandError::Other(format!("Not a server name: {host}")));
     }
-    Ok(h)
+    Ok(if path.is_empty() {
+        server
+    } else {
+        format!("{server}/{path}")
+    })
 }
 
 #[derive(Serialize)]
@@ -280,18 +294,45 @@ pub struct HostedRemote {
     pub account: Option<Account>,
 }
 
+/// A repository on a server that serves it under a path (an account for
+/// `corp.example/gitlab`, a remote `https://corp.example/gitlab/group/app`): the path is part
+/// of the host, not the owner. An ssh remote has no such path: the account for the server
+/// is taken as it is.
+fn on_account_path(repo: &mut RemoteRepo, accounts: &Accounts) {
+    if accounts.for_host(&repo.host).is_some() {
+        return;
+    }
+    let under = |a: &&Account| {
+        a.host.split_once('/').and_then(|(server, path)| {
+            (server == repo.host).then(|| repo.owner.strip_prefix(path)?.strip_prefix('/'))?
+        })
+    };
+    if let Some((a, owner)) = accounts
+        .accounts
+        .iter()
+        .find_map(|a| under(&a).map(|o| (a, o.to_owned())))
+    {
+        repo.host = a.host.clone();
+        repo.owner = owner;
+    } else if let Some(a) = accounts.for_server(&repo.host) {
+        repo.host = a.host.clone();
+    }
+}
+
 /// The repository's remotes that are on a hosting service, `origin` first.
-pub(crate) fn hosted_remotes(
+pub(crate) async fn hosted_remotes(
     repos: &Repos,
     hosting: &Hosting,
     id: u32,
 ) -> CmdResult<Vec<HostedRemote>> {
-    let urls = repos.get(id)?.repo.lock().remote_urls()?;
+    let s = repos.get(id)?;
+    let urls = blocking(move || Ok(s.repo.lock().remote_urls()?)).await?;
     let accounts = hosting.accounts.read();
     let mut out: Vec<HostedRemote> = urls
         .into_iter()
         .filter_map(|(remote, url)| {
-            let repo = parse_remote(&url)?;
+            let mut repo = parse_remote(&url)?;
+            on_account_path(&mut repo, &accounts);
             let account = accounts.for_host(&repo.host).cloned();
             Some(HostedRemote {
                 service: Service::for_host(&repo.host)
@@ -308,12 +349,12 @@ pub(crate) fn hosted_remotes(
 }
 
 #[tauri::command]
-pub fn repo_hosted_remotes(
+pub async fn repo_hosted_remotes(
     repos: State<'_, Repos>,
     hosting: State<'_, Hosting>,
     id: u32,
 ) -> CmdResult<Vec<HostedRemote>> {
-    hosted_remotes(&repos, &hosting, id)
+    hosted_remotes(&repos, &hosting, id).await
 }
 
 /// The hosted repository behind a remote, and a client for it.
@@ -323,7 +364,8 @@ pub(crate) async fn remote_client(
     id: u32,
     remote: &str,
 ) -> CmdResult<(Client, Account, RemoteRepo)> {
-    let r = hosted_remotes(repos, hosting, id)?
+    let r = hosted_remotes(repos, hosting, id)
+        .await?
         .into_iter()
         .find(|r| r.remote == remote)
         .ok_or_else(|| {
@@ -345,7 +387,35 @@ pub(crate) fn hosting_error(hosting: &Hosting, account: &Account, e: HostingErro
 
 #[cfg(test)]
 mod tests {
-    use super::clean_host;
+    use super::*;
+
+    #[test]
+    fn remotes_under_a_path() {
+        let accounts = Accounts {
+            accounts: vec![Account::new(
+                Provider::Gitlab,
+                "corp.example/gitlab",
+                "me",
+                None,
+            )],
+        };
+        let mut https = parse_remote("https://corp.example/gitlab/group/sub/app.git").unwrap();
+        on_account_path(&mut https, &accounts);
+        assert_eq!(
+            (https.host.as_str(), https.owner.as_str()),
+            ("corp.example/gitlab", "group/sub")
+        );
+        assert_eq!(https.web_url(), "https://corp.example/gitlab/group/sub/app");
+        let mut ssh = parse_remote("git@corp.example:group/app.git").unwrap();
+        on_account_path(&mut ssh, &accounts);
+        assert_eq!(
+            (ssh.host.as_str(), ssh.owner.as_str()),
+            ("corp.example/gitlab", "group")
+        );
+        let mut other = parse_remote("https://github.com/o/r").unwrap();
+        on_account_path(&mut other, &accounts);
+        assert_eq!(other.host, "github.com");
+    }
 
     #[test]
     fn cleans_host_names() {
@@ -355,9 +425,15 @@ mod tests {
             "git.corp.example"
         );
         assert_eq!(
-            clean_host("http://git.corp.example:8443/x").unwrap(),
+            clean_host("http://git.corp.example:8443").unwrap(),
             "git.corp.example:8443"
         );
+        // Served under a path.
+        assert_eq!(
+            clean_host("https://Corp.example:443/gitlab/").unwrap(),
+            "corp.example/gitlab"
+        );
+        assert!(clean_host("corp.example/../x").is_err());
         assert!(clean_host("").is_err());
         assert!(clean_host("a b").is_err());
         assert!(clean_host("evil.com@x").is_err());

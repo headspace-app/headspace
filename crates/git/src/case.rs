@@ -7,8 +7,8 @@
 //! - A file renamed on disk only in case (`readme.md` → `README.md` in Finder) isn't seen
 //!   by git as a change (`core.ignorecase`), so the old name stays in the repository.
 
-use std::collections::{BTreeMap, HashMap};
-use std::ffi::OsString;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
@@ -112,7 +112,17 @@ impl Git {
     /// with the same content (changes in the file stay unstaged). `git mv` can't do it once
     /// the file has its new name.
     pub fn case_rename(&self, dir: &Path, path: &str, disk: &str) -> Result<()> {
-        let entry = self.run(dir, &["ls-files", "-s", "--", arg(path, "path")?], None)?;
+        let entry = self.run(
+            dir,
+            &[
+                "--literal-pathspecs",
+                "ls-files",
+                "-s",
+                "--",
+                arg(path, "path")?,
+            ],
+            None,
+        )?;
         let (info, _) = entry
             .lines()
             .next()
@@ -133,28 +143,37 @@ impl Git {
     }
 }
 
+/// A folder's file names, in order and as a set.
+type Listing = (Vec<OsString>, HashSet<OsString>);
+
 fn problems(root: &Path, paths: &[String]) -> CaseProblems {
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for p in paths {
         groups.entry(p.to_lowercase()).or_default().push(p.clone());
     }
     let clashes: Vec<Vec<String>> = groups.into_values().filter(|g| g.len() > 1).collect();
+    let clashing: HashSet<&String> = clashes.iter().flatten().collect();
 
-    // Each folder is read once, for the names of the files in it.
-    let mut listings: HashMap<String, Option<Vec<OsString>>> = HashMap::new();
+    // Each folder is read once, for the names of the files in it (and a set of them, to
+    // find a name spelled the same in constant time).
+    let mut listings: HashMap<String, Option<Listing>> = HashMap::new();
     let mut renamed = Vec::new();
     for p in paths {
-        if clashes.iter().any(|g| g.contains(p)) {
+        if clashing.contains(p) {
             continue;
         }
         let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
         let listing = listings.entry(dir.to_owned()).or_insert_with(|| {
-            std::fs::read_dir(root.join(dir))
-                .ok()
-                .map(|r| r.flatten().map(|e| e.file_name()).collect())
+            std::fs::read_dir(root.join(dir)).ok().map(|r| {
+                let names: Vec<OsString> = r.flatten().map(|e| e.file_name()).collect();
+                let set = names.iter().cloned().collect();
+                (names, set)
+            })
         });
-        let Some(names) = listing else { continue };
-        if names.iter().any(|n| n.to_string_lossy() == name) {
+        let Some((names, set)) = listing else {
+            continue;
+        };
+        if set.contains(OsStr::new(name)) {
             continue;
         }
         if let Some(real) = spelled_on_disk(name.as_ref(), names.iter().cloned()) {

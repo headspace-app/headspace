@@ -686,6 +686,8 @@ export interface PullView {
   comments: Comment[];
   reviewComments: ReviewComment[];
   mergeMethods: MergeMethod[];
+  /** Parts that couldn't be read (the rest is shown). */
+  problems: string[];
 }
 
 export interface Comment {

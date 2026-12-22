@@ -14,7 +14,7 @@ use crate::service::enc;
 use crate::time::parse_time;
 
 /// Most pages read for long lists (files, commits): 100 items each.
-const MAX_PAGES: usize = 10;
+const MAX_PAGES: usize = 30;
 
 /// A GitHub error message, with the service's name in front.
 fn api(msg: impl std::fmt::Display) -> HostingError {

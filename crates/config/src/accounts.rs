@@ -96,6 +96,18 @@ impl Accounts {
             .iter()
             .find(|a| a.host.eq_ignore_ascii_case(host))
     }
+
+    /// The account for git over HTTPS to `server` (no path): one for the server itself, or
+    /// for a path on it (`corp.example/gitlab`).
+    pub fn for_server(&self, server: &str) -> Option<&Account> {
+        self.for_host(server).or_else(|| {
+            self.accounts.iter().find(|a| {
+                a.host
+                    .split_once('/')
+                    .is_some_and(|(s, _)| s.eq_ignore_ascii_case(server))
+            })
+        })
+    }
 }
 
 #[cfg(test)]
