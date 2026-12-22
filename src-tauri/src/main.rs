@@ -235,8 +235,13 @@ fn main() {
             ops::repo_remove_remote,
             ops::repo_open_terminal,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Headspace");
+        .build(tauri::generate_context!())
+        .expect("error while starting Headspace")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                askpass::cleanup();
+            }
+        });
 }
 
 /// WebKitGTK on Wayland draws a blank or flickering window, or fails with "Error 71

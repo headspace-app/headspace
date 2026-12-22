@@ -25,14 +25,17 @@ export function pickAfterChange(pick: Pick | null, unstaged: StatusFile[], stage
   return null;
 }
 
+/** A path as a literal .gitignore pattern: glob characters and trailing spaces escaped. */
+const literal = (p: string) => p.replace(/[[\]*?\\]/g, '\\$&').replace(/ +$/, (sp) => sp.replace(/ /g, '\\ '));
+
 /** Patterns offered for ignoring an untracked file: itself, its extension, its folder. */
 export function ignorePatterns(path: string): string[] {
-  const out = [`/${path}`];
+  const out = [`/${literal(path)}`];
   const name = path.slice(path.lastIndexOf('/') + 1);
   const dot = name.lastIndexOf('.');
-  if (dot > 0) out.push(`*${name.slice(dot)}`);
+  if (dot > 0) out.push(`*${literal(name.slice(dot))}`);
   const slash = path.lastIndexOf('/');
-  if (slash > 0) out.push(`/${path.slice(0, slash)}/`);
+  if (slash > 0) out.push(`/${literal(path.slice(0, slash))}/`);
   return out;
 }
 

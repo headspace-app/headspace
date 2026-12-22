@@ -34,9 +34,46 @@ pub(crate) fn backup_invalid(path: &Path) -> Option<PathBuf> {
     fs::copy(path, &target).ok().map(|_| target)
 }
 
+/// Read a JSON file. When it exists but can't be read as `T` (damaged, or written by
+/// another version), it is copied to `<file>.invalid` and the previous version
+/// (`<file>.bak`) is used if that one reads; `None` when neither does. Nothing is lost
+/// silently: the next save would otherwise replace both.
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let text = fs::read_to_string(path).ok()?;
+    match serde_json::from_str(&text) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            let kept = backup_invalid(path);
+            tracing::warn!(path = %path.display(), error = %e, kept = ?kept, "could not read; using the previous version");
+            let bak = with_suffix(path, ".bak");
+            fs::read_to_string(bak)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damaged_json_falls_back_to_the_previous_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("state.json");
+        write_atomic(&p, b"[1]").unwrap();
+        write_atomic(&p, b"[1, 2]").unwrap();
+        fs::write(&p, b"[1, oops").unwrap();
+        assert_eq!(read_json::<Vec<u32>>(&p), Some(vec![1]));
+        assert_eq!(
+            fs::read_to_string(with_suffix(&p, ".invalid")).unwrap(),
+            "[1, oops"
+        );
+        assert_eq!(
+            read_json::<Vec<u32>>(&dir.path().join("missing.json")),
+            None
+        );
+    }
 
     #[test]
     fn writes_and_keeps_backup() {

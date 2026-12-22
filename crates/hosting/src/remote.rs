@@ -5,7 +5,9 @@ use serde::Serialize;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteRepo {
-    /// Lowercase, without port or user (`github.com`).
+    /// Lowercase, without the user (`github.com`); with the port for an `https://` remote
+    /// on another port than 443 (`git.corp.example:8443`), which is where its web pages and
+    /// API are too. An ssh port says nothing about the web server, so it's dropped.
     pub host: String,
     /// The owner or workspace; on GitLab, the group path (`group/subgroup`).
     pub owner: String,
@@ -22,7 +24,9 @@ impl RemoteRepo {
 /// `git://host/o/r` and the like. Local paths and anything else: `None`.
 pub fn parse_remote(url: &str) -> Option<RemoteRepo> {
     let url = url.trim();
+    let mut web_port = false;
     let (host, path) = if let Some((scheme, rest)) = url.split_once("://") {
+        web_port = scheme.eq_ignore_ascii_case("https");
         if !matches!(
             scheme,
             "https" | "http" | "ssh" | "git" | "git+ssh" | "ssh+git"
@@ -39,12 +43,20 @@ pub fn parse_remote(url: &str) -> Option<RemoteRepo> {
         }
         (authority, path)
     };
-    let host = host.rsplit('@').next()?;
-    let host = host
-        .split(':')
-        .next()?
-        .trim_start_matches("www.")
-        .to_lowercase();
+    let authority = host.rsplit('@').next()?.to_lowercase();
+    let (name_part, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => (h, Some(p)),
+        _ => (authority.as_str(), None),
+    };
+    // www.github.com is github.com; a self-hosted www.corp.example stays as it is.
+    let name_part = match name_part {
+        "www.github.com" | "www.gitlab.com" | "www.bitbucket.org" => &name_part[4..],
+        h => h,
+    };
+    let host = match port {
+        Some(p) if web_port && p != "443" && !p.is_empty() => format!("{name_part}:{p}"),
+        _ => name_part.to_owned(),
+    };
     let mut parts: Vec<&str> = path
         .trim_matches('/')
         .trim_end_matches(".git")
@@ -123,6 +135,23 @@ mod tests {
             r("gitlab.com", "group/sub", "app")
         );
         assert_eq!(parse_remote("https://gitlab.com/app.git"), None);
+        // An https port is the web server's; an ssh port isn't.
+        assert_eq!(
+            parse_remote("https://git.corp.example:8443/team/app.git"),
+            r("git.corp.example:8443", "team", "app")
+        );
+        assert_eq!(
+            parse_remote("https://git.corp.example:443/team/app.git"),
+            r("git.corp.example", "team", "app")
+        );
+        assert_eq!(
+            parse_remote("ssh://git@git.corp.example:2222/team/app.git"),
+            r("git.corp.example", "team", "app")
+        );
+        assert_eq!(
+            parse_remote("https://www.corp.example/team/app.git"),
+            r("www.corp.example", "team", "app")
+        );
     }
 
     #[test]
@@ -131,6 +160,10 @@ mod tests {
         assert_eq!(
             api_base("git.corp.example"),
             "https://git.corp.example/api/v3"
+        );
+        assert_eq!(
+            api_base("git.corp.example:8443"),
+            "https://git.corp.example:8443/api/v3"
         );
         assert_eq!(
             r("github.com", "o", "r").unwrap().web_url(),

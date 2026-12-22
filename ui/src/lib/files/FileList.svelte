@@ -69,11 +69,9 @@
     const next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
     if (next) {
       onselect(next.item);
-      requestAnimationFrame(() =>
-        (e.currentTarget as HTMLElement | null)
-          ?.querySelector('.file.selected')
-          ?.scrollIntoView({ block: 'nearest' }),
-      );
+      // Read now: an event's currentTarget is gone once it has been handled.
+      const host = e.currentTarget as HTMLElement | null;
+      requestAnimationFrame(() => host?.querySelector('.file.selected')?.scrollIntoView({ block: 'nearest' }));
     }
   }
 
@@ -110,7 +108,8 @@
 {/snippet}
 
 {#snippet nodes(list: TreeNode<T>[], depth: number)}
-  {#each list as n (n.path)}
+  <!-- A deleted file and a new folder can share a path: the kind keeps the keys apart. -->
+  {#each list as n (`${n.kind}:${n.path}`)}
     {#if n.kind === 'folder'}
       <div class="folder" style:padding-left="{4 + depth * 16}px" role="treeitem" tabindex="-1" aria-selected="false" aria-expanded={isOpen(n.path)}
         onmousedown={() => !ondrag && toggle(n.path)}

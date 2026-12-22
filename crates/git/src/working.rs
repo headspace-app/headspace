@@ -216,7 +216,7 @@ impl Repository {
         path: &str,
         action: LineAction,
         lines: &[LineRef],
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<Vec<u8>>> {
         let staged = action == LineAction::Unstage;
         let reverse = action != LineAction::Stage;
         let mut o = git2::DiffOptions::new();
@@ -235,95 +235,142 @@ impl Repository {
         let selected: HashSet<LineRef> = lines.iter().copied().collect();
         let (_, _, status) = describe(&delta);
 
-        let mut hunks = String::new();
-        let mut all_selected = true;
-        let mut any_selected = false;
+        // The hunks' lines, with whether git marked them "\\ No newline at end of file".
+        struct Line {
+            origin: char,
+            key: Option<LineRef>,
+            content: Vec<u8>,
+            no_newline: bool,
+        }
+        let mut hunk_lines: Vec<(u32, u32, Vec<Line>)> = Vec::new();
         for h in 0..patch.num_hunks() {
             let (hunk, n) = patch.hunk(h)?;
-            let mut body = String::new();
-            let mut hunk_selected = false;
-            // Whether the previous diff line made it into the patch (for end-of-file markers).
-            let mut wrote_previous = false;
+            let mut lines: Vec<Line> = Vec::new();
             for l in 0..n {
                 let line = patch.line_in_hunk(h, l)?;
-                let text = String::from_utf8_lossy(line.content());
-                let key = match line.origin() {
-                    '+' => line.new_lineno().map(|n| LineRef {
-                        kind: LineKind::Added,
-                        line: n,
-                    }),
-                    '-' => line.old_lineno().map(|n| LineRef {
-                        kind: LineKind::Deleted,
-                        line: n,
-                    }),
-                    _ => None,
-                };
-                wrote_previous = match (line.origin(), key) {
-                    (' ', _) => {
-                        push_line(&mut body, ' ', &text);
-                        true
+                match line.origin() {
+                    '=' | '>' | '<' => {
+                        if let Some(last) = lines.last_mut() {
+                            last.no_newline = true;
+                        }
                     }
-                    (o @ ('+' | '-'), Some(k)) if selected.contains(&k) => {
+                    o @ (' ' | '+' | '-') => lines.push(Line {
+                        origin: o,
+                        key: match o {
+                            '+' => line.new_lineno().map(|n| LineRef {
+                                kind: LineKind::Added,
+                                line: n,
+                            }),
+                            '-' => line.old_lineno().map(|n| LineRef {
+                                kind: LineKind::Deleted,
+                                line: n,
+                            }),
+                            _ => None,
+                        },
+                        content: line.content().to_vec(),
+                        no_newline: false,
+                    }),
+                    _ => {}
+                }
+            }
+            hunk_lines.push((hunk.old_start(), hunk.new_start(), lines));
+        }
+
+        // An unselected line kept as context can't be the side's last line without a newline
+        // when selected lines come after it: they would be glued onto it. Take the change
+        // to that line (it and its counterpart on the other side) along.
+        let mut selected = selected;
+        // The side being patched: its unselected lines stay as context.
+        let kept = if reverse { '+' } else { '-' };
+        for (_, _, lines) in &hunk_lines {
+            for (i, l) in lines.iter().enumerate() {
+                let unselected = l.key.is_some_and(|k| !selected.contains(&k));
+                if l.origin != kept || !l.no_newline || !unselected {
+                    continue;
+                }
+                let later = lines[i + 1..]
+                    .iter()
+                    .any(|x| x.key.is_some_and(|k| selected.contains(&k)));
+                if !later {
+                    continue;
+                }
+                selected.insert(l.key.expect("checked"));
+                let other = if kept == '-' { '+' } else { '-' };
+                let trim = |c: &[u8]| c.strip_suffix(b"\n").unwrap_or(c).to_vec();
+                if let Some(k) = lines
+                    .iter()
+                    .filter(|x| x.origin == other && x.key.is_some_and(|k| !selected.contains(&k)))
+                    .find(|x| trim(&x.content) == trim(&l.content))
+                    .and_then(|x| x.key)
+                {
+                    selected.insert(k);
+                }
+            }
+        }
+
+        let mut hunks: Vec<u8> = Vec::new();
+        let mut all_selected = true;
+        let mut any_selected = false;
+        for (old_start, new_start, lines) in &hunk_lines {
+            let mut body: Vec<u8> = Vec::new();
+            let mut hunk_selected = false;
+            for l in lines {
+                let written = match (l.origin, l.key) {
+                    (' ', _) => Some(' '),
+                    (o, Some(k)) if selected.contains(&k) => {
                         hunk_selected = true;
-                        push_line(&mut body, o, &text);
-                        true
+                        Some(o)
                     }
-                    (o @ ('+' | '-'), _) => {
+                    (o, _) => {
                         all_selected = false;
                         // The unselected line keeps the state of the side being patched.
-                        let keep = if reverse { o == '+' } else { o == '-' };
-                        if keep {
-                            push_line(&mut body, ' ', &text);
-                        }
-                        keep
+                        (o == kept).then_some(' ')
                     }
-                    // "\\ No newline at end of file" applies to the line just before it.
-                    ('=' | '>' | '<', _) => {
-                        if wrote_previous {
-                            body.push_str("\\ No newline at end of file\n");
-                        }
-                        false
-                    }
-                    _ => false,
                 };
+                if let Some(o) = written {
+                    push_line(&mut body, o, &l.content);
+                    if l.no_newline {
+                        body.extend_from_slice(b"\\ No newline at end of file\n");
+                    }
+                }
             }
             if hunk_selected {
                 any_selected = true;
                 // Counts are recomputed by `git apply --recount`.
-                hunks.push_str(&format!(
-                    "@@ -{},0 +{},0 @@\n",
-                    hunk.old_start(),
-                    hunk.new_start()
-                ));
-                hunks.push_str(&body);
+                hunks
+                    .extend_from_slice(format!("@@ -{old_start},0 +{new_start},0 @@\n").as_bytes());
+                hunks.extend_from_slice(&body);
             }
         }
         if !any_selected {
             return Ok(None);
         }
 
-        let mut out = format!("diff --git a/{path} b/{path}\n");
+        let (a, b) = (
+            quote_path(&format!("a/{path}")),
+            quote_path(&format!("b/{path}")),
+        );
+        let mut out = format!("diff --git {a} {b}\n");
         let new_file = matches!(status, FileStatus::Added | FileStatus::Untracked);
         let deleted = status == FileStatus::Deleted;
         let mode = format!("{:o}", u32::from(delta.new_file().mode()).max(0o100644));
         if new_file && (!reverse || all_selected) {
             // Staging part of a new file creates it in the index with just those lines.
-            out.push_str(&format!(
-                "new file mode {mode}\n--- /dev/null\n+++ b/{path}\n"
-            ));
+            out.push_str(&format!("new file mode {mode}\n--- /dev/null\n+++ {b}\n"));
         } else if deleted && all_selected {
             let old_mode = format!("{:o}", u32::from(delta.old_file().mode()));
             out.push_str(&format!(
-                "deleted file mode {old_mode}\n--- a/{path}\n+++ /dev/null\n"
+                "deleted file mode {old_mode}\n--- {a}\n+++ /dev/null\n"
             ));
         } else if new_file || deleted {
             return Err(Error::Cli(
                 "Only whole new or deleted files can be unstaged or discarded.".into(),
             ));
         } else {
-            out.push_str(&format!("--- a/{path}\n+++ b/{path}\n"));
+            out.push_str(&format!("--- {a}\n+++ {b}\n"));
         }
-        out.push_str(&hunks);
+        let mut out = out.into_bytes();
+        out.extend_from_slice(&hunks);
         Ok(Some(out))
     }
 
@@ -374,12 +421,36 @@ impl Repository {
     }
 }
 
-fn push_line(out: &mut String, origin: char, text: &str) {
-    out.push(origin);
-    out.push_str(text);
-    if !text.ends_with('\n') {
-        out.push('\n');
+fn push_line(out: &mut Vec<u8>, origin: char, text: &[u8]) {
+    out.push(origin as u8);
+    out.extend_from_slice(text);
+    if !text.ends_with(b"\n") {
+        out.push(b'\n');
     }
+}
+
+/// A path for a patch header: as is, or C-quoted when git would quote it (control
+/// characters, `"` and `\\`); other bytes go through unchanged.
+fn quote_path(p: &str) -> String {
+    if !p
+        .chars()
+        .any(|c| c.is_ascii_control() || c == '"' || c == '\\')
+    {
+        return p.to_owned();
+    }
+    let mut out = String::from("\"");
+    for c in p.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            c if c.is_ascii_control() => out.push_str(&format!("\\{:03o}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 fn find_path(diff: &git2::Diff, path: &str) -> Result<usize> {

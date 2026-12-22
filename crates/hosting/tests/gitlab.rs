@@ -140,7 +140,10 @@ async fn reads_merge_requests() {
         ),
         ("b.rs", Some(2), "d2")
     );
-    assert_eq!(server.seen.lock().unwrap()[0].1.as_deref(), Some("tok"));
+    assert_eq!(
+        server.seen.lock().unwrap()[0].1.as_deref(),
+        Some("Bearer tok")
+    );
 }
 
 #[tokio::test]

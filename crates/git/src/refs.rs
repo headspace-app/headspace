@@ -177,6 +177,27 @@ impl Repository {
             .collect())
     }
 
+    /// Every URL git may connect to for this repository: remotes (fetch and push URLs) and
+    /// submodules (as configured, else as in .gitmodules).
+    pub fn connection_urls(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Ok(names) = self.repo.remotes() {
+            for name in names.iter().filter_map(|n| n.ok().flatten()) {
+                if let Ok(r) = self.repo.find_remote(name) {
+                    out.extend(r.url().ok().map(str::to_owned));
+                    out.extend(r.pushurl().ok().flatten().map(str::to_owned));
+                }
+            }
+        }
+        if let Ok(subs) = self.repo.submodules() {
+            out.extend(
+                subs.iter()
+                    .filter_map(|s| s.url().ok().flatten().map(str::to_owned)),
+            );
+        }
+        out
+    }
+
     /// The branch a remote's HEAD points to (its default branch), as last fetched.
     pub fn remote_default_branch(&self, remote: &str) -> Option<String> {
         let r = self

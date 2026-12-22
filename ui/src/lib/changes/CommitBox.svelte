@@ -24,19 +24,23 @@
   );
   const unborn = $derived(repo.info.head.unborn);
 
-  // A merge in progress brings its prepared message; it goes away again if the merge is
-  // aborted (unless it was edited).
+  // A merge in progress brings its prepared message, once: cleared, it stays cleared. It
+  // goes away again if the merge is aborted (unless it was edited).
   $effect(() => {
     const message = merging ? repo.operation?.message : null;
-    if (message && !d.subject && !d.body) {
+    if (message && message !== d.filledFor && !d.subject && !d.body) {
       const [subject, ...rest] = message.split('\n');
       d.subject = subject ?? '';
       d.body = rest.join('\n').trim();
       d.loadedFromOperation = true;
-    } else if (!repo.operation && d.loadedFromOperation) {
-      d.subject = '';
-      d.body = '';
-      d.loadedFromOperation = false;
+      d.filledFor = message;
+    } else if (!repo.operation) {
+      if (d.loadedFromOperation) {
+        d.subject = '';
+        d.body = '';
+        d.loadedFromOperation = false;
+      }
+      d.filledFor = null;
     }
   });
 
@@ -44,6 +48,8 @@
     d.amend = on;
     if (on && !d.subject && !d.body) {
       const message = await ipc.repoHeadMessage(repo.id).catch(() => '');
+      // Amend turned off again, or the user started typing, while it loaded.
+      if (!d.amend || d.subject || d.body) return;
       const [subject, ...rest] = message.split('\n');
       d.subject = subject ?? '';
       d.body = rest.join('\n').trim();

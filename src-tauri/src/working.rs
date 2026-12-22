@@ -145,6 +145,11 @@ pub async fn repo_discard(
             git.restore_worktree(&dir, &tracked)?;
         }
         for p in untracked {
+            // Deleting a link itself is fine; a linked folder on the way isn't.
+            let parent = Path::new(p).parent().and_then(Path::to_str).unwrap_or("");
+            if !parent.is_empty() {
+                inside_real(&dir, parent)?;
+            }
             let full = inside(&dir, p)?;
             std::fs::remove_file(&full)
                 .map_err(|e| CommandError::Other(format!("Could not delete {p}: {e}")))?;
@@ -161,6 +166,23 @@ pub(crate) fn inside(dir: &Path, rel: &str) -> CmdResult<PathBuf> {
         return Err(CommandError::Other(format!("Refusing to touch {rel}")));
     }
     Ok(dir.join(p))
+}
+
+/// [`inside`] for reading, writing or deleting a file: also refuses when the file or a
+/// folder on the way is a symbolic link, which could lead outside the repository (a
+/// conflicted path can be a link from the other branch).
+pub(crate) fn inside_real(dir: &Path, rel: &str) -> CmdResult<PathBuf> {
+    let full = inside(dir, rel)?;
+    let mut at = dir.to_path_buf();
+    for c in Path::new(rel).components() {
+        at.push(c);
+        if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(CommandError::Other(format!(
+                "{rel} is (or is inside) a symbolic link: resolve it with Take Ours or Take Theirs."
+            )));
+        }
+    }
+    Ok(full)
 }
 
 /// Stage, unstage or discard selected lines of one file (whole hunks are all their lines).
@@ -241,10 +263,11 @@ pub async fn repo_stash_apply(
     config: State<'_, AppConfig>,
     id: u32,
     index: usize,
+    oid: String,
     pop: bool,
 ) -> CmdResult {
     let (dir, _, git) = context(&repos, &config, id)?;
-    blocking(move || Ok(git.stash_apply(&dir, index, pop)?)).await
+    blocking(move || Ok(git.stash_apply(&dir, index, &oid, pop)?)).await
 }
 
 #[tauri::command]
@@ -253,9 +276,10 @@ pub async fn repo_stash_drop(
     config: State<'_, AppConfig>,
     id: u32,
     index: usize,
+    oid: String,
 ) -> CmdResult {
     let (dir, _, git) = context(&repos, &config, id)?;
-    blocking(move || Ok(git.stash_drop(&dir, index)?)).await
+    blocking(move || Ok(git.stash_drop(&dir, index, &oid)?)).await
 }
 
 #[tauri::command]
@@ -336,5 +360,15 @@ mod tests {
         assert!(inside(d, "../etc/passwd").is_err());
         assert!(inside(d, "/etc/passwd").is_err());
         assert!(inside(d, "a/../../b").is_err());
+        #[cfg(unix)]
+        {
+            use super::inside_real;
+            let t = tempfile::tempdir().unwrap();
+            std::fs::create_dir(t.path().join("real")).unwrap();
+            std::os::unix::fs::symlink("/etc", t.path().join("out")).unwrap();
+            assert!(inside_real(t.path(), "real/a.txt").is_ok());
+            assert!(inside_real(t.path(), "out").is_err());
+            assert!(inside_real(t.path(), "out/passwd").is_err());
+        }
     }
 }

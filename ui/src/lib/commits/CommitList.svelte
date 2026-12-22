@@ -53,7 +53,9 @@
   });
 
   function keydown(e: KeyboardEvent) {
-    const i = repo.selectedIndex === null ? -1 : positionOf(repo.selectedIndex);
+    // Shift moves the far end of the selection; the selected commit stays the anchor.
+    const from = e.shiftKey && repo.rangeEnd !== null ? repo.rangeEnd : repo.selectedIndex;
+    const i = from === null ? -1 : positionOf(from);
     const page = Math.max(1, Math.floor(el.clientHeight / ROW) - 1);
     const target =
       e.key === 'ArrowDown' ? i + 1

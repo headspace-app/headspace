@@ -106,18 +106,23 @@ pub async fn repo_merge_pull_request(
     number: u64,
     merge: MergeRequest,
     delete_branch: Option<String>,
-) -> CmdResult<()> {
+) -> CmdResult<Option<String>> {
     let (gh, account, r) = remote_client(&repos, &hosting, id, &remote).await?;
     let fail = |e| hosting_error(&hosting, &account, e);
     gh.merge_pull(&r.owner, &r.name, number, &merge)
         .await
         .map_err(fail)?;
-    if let Some(b) = delete_branch {
-        gh.delete_branch(&r.owner, &r.name, &b)
-            .await
-            .map_err(fail)?;
+    // Merged: a branch that can't be deleted (the server already did, or it's protected)
+    // is a note, not a failure.
+    if let Some(b) = delete_branch
+        && let Err(e) = gh.delete_branch(&r.owner, &r.name, &b).await
+    {
+        return Ok(Some(format!(
+            "The branch “{b}” wasn't deleted: {}",
+            fail(e)
+        )));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Close (`open: false`) or reopen a pull request.

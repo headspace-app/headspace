@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{HostingError, Result};
+use crate::service::enc;
 use crate::time::parse_time;
 
 /// Most pages read for long lists (files, commits): 100 items each.
@@ -26,7 +27,28 @@ pub(crate) fn http() -> Result<Client> {
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
+    // Redirects are followed only on the same server (scheme, host and port): requests
+    // carry a token, which mustn't reach another server or go out over plain http.
+    let redirects = reqwest::redirect::Policy::custom(|attempt| {
+        let origin = |u: &reqwest::Url| {
+            (
+                u.scheme().to_owned(),
+                u.host_str().map(str::to_owned),
+                u.port_or_known_default(),
+            )
+        };
+        let same = attempt
+            .previous()
+            .first()
+            .is_some_and(|first| origin(first) == origin(attempt.url()));
+        if same && attempt.previous().len() < 10 {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    });
     Client::builder()
+        .redirect(redirects)
         .user_agent(concat!("Headspace/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(60))
@@ -787,7 +809,11 @@ impl GitHub {
     pub async fn delete_branch(&self, owner: &str, repo: &str, branch: &str) -> Result<()> {
         self.send(self.request(
             Method::DELETE,
-            &format!("/repos/{owner}/{repo}/git/refs/heads/{branch}"),
+            // Each part encoded (`#`, `?` and `%` are allowed in branch names), `/` kept.
+            &format!(
+                "/repos/{owner}/{repo}/git/refs/heads/{}",
+                branch.split('/').map(enc).collect::<Vec<_>>().join("/")
+            ),
         ))
         .await
         .map(drop)

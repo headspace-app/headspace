@@ -39,6 +39,8 @@
   let { target, file, auto = false, header = true, detached = false, onaction, version = 0, annotate, oncomment }: Props = $props();
 
   let diff = $state<FileDiff | null>(null);
+  /** The file and source `diff` belongs to (not reactive: only compared). */
+  let shownFor = '';
   let error = $state<string | null>(null);
   let force = $state(false);
   /** Show an LFS pointer file's text instead of the card about its large file. */
@@ -51,6 +53,14 @@
     const args = [target, file.path, diffPrefs.context, diffPrefs.ignoreWhitespace, force, version] as const;
     let stale = false;
     error = null;
+    // Another file (or source): drop the old diff at once, so its hunk and line actions
+    // can't be applied to the new file while it loads.
+    const key = JSON.stringify([target, file.path]);
+    if (key !== shownFor) {
+      shownFor = key;
+      diff = null;
+      selection.clear();
+    }
     loadDiff(args[0], file, { context: args[2], ignoreWhitespace: args[3], force: args[4] })
       .then((d) => {
         if (stale) return;

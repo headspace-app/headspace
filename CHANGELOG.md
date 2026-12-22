@@ -37,6 +37,30 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - A name and email for one repository's commits: Repository → Name and Email…, the repository's menu in the Repository Manager, or its summary.
 - Export your shortcut changes to a file and import them on another computer (Preferences → Shortcuts).
 
+### Fixes from a review
+
+- Staging single lines no longer joins lines when the committed file has no newline at the end, keeps the bytes of files that aren't UTF-8, and works for file names with tabs or quotes.
+- Commit, reword and tag messages keep lines that start with `#`.
+- Hunk and line actions can't act on the previous file while the next file's diff loads.
+- Applying, popping and deleting a stash finds it by its commit, so a stash added meanwhile (an autostash, or from a terminal) can't be hit instead.
+- Force push also refuses when the remote branch has commits that were fetched (automatic fetch included) but never merged here.
+- Signed-in accounts answer git's credential prompts only for the servers the repository's remotes and submodules are on; the prompt socket folder is private, random and removed on quit.
+- GitLab tokens are sent as a standard Authorization header, and redirects are followed only on the same server, so a token can't reach another server.
+- Deleting a pull request's branch on GitHub encodes its name (a `#` in it no longer deletes another branch). A merge whose branch couldn't be deleted is reported as merged, with a note.
+- A damaged state.json or accounts file is kept as `.invalid` and the previous version is used, instead of starting over.
+- Keep Both in a conflict writes their version through git's filters (Git LFS files are the real files, line endings as configured). Saving a resolved conflict refuses a path that is a symbolic link.
+- Shortcuts go by the letter the keyboard layout types (Ctrl+Z on AZERTY), and AltGr characters no longer trigger commands. macOS menu shortcuts wait while a dialog is open.
+- Prerelease tags build Windows with the setup.exe alone (the MSI needs numeric versions), so their release is created.
+- The rebase dialog reorders by dragging the handles, also on Windows.
+- Accounts and remotes on another port than 443 match each other.
+- GitLab merge requests blocked by approvals, pipelines, threads or drafts no longer show as mergeable.
+- Commit list: a reload doesn't undo a click made meanwhile, Shift+Arrow extends a selection step by step, and Ctrl-clicking a commit out of the selection shows one that is still selected.
+- File lists scroll with the arrow keys; a file and a folder with the same name, or an LFS pattern in two .gitattributes files, no longer confuse the list.
+- Blame and File History follow files with non-ASCII names.
+- A merge's prepared message isn't put back after you delete it, and a slow amend message doesn't overwrite what you typed.
+- Reset and fast-forward work when a branch shares its name with a folder or a tag; ignore patterns escape `[`, `*`, `?` and `\`.
+- Many tabs shrink instead of sliding under the window buttons.
+
 ### Platforms and releases
 
 - On macOS and Windows, a repository opened with its path in another case (`~/code/app` for `~/Code/App`) is recognized as the same one, and the recent list keeps one entry for it.

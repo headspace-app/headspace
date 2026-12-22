@@ -165,7 +165,12 @@
     const onSystem = (e: MediaQueryListEvent) => (systemDark = e.matches);
     query.addEventListener('change', onSystem);
 
-    const unlistenMenu = listen<string>('menu', (e) => runCommand(handlers, e.payload));
+    // The macOS menu bar stays usable while a dialog is open; its commands would act on the
+    // tab behind the dialog (⌘W closing it, for one). Windows and Linux check this in onKeydown.
+    const unlistenMenu = listen<string>('menu', (e) => {
+      if (document.querySelector('dialog[open]')) return;
+      runCommand(handlers, e.payload);
+    });
     const unlistenRepo = listen<RepoChanged>('repo-changed', (e) => workspace.onRepoChanged(e.payload));
     // Blame and history windows ask to show a commit here.
     const unlistenSelect = listen<SelectCommit>('select-commit', (e) => void showCommit(e.payload));

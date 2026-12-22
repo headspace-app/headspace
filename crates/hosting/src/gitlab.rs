@@ -111,10 +111,17 @@ impl RawMr {
             .as_deref()
             .or(self.merge_status.as_deref())
             .unwrap_or("");
+        // Only these say it can be merged now; the rest (not approved, pipeline must pass or
+        // is running, unresolved threads, draft, needs a rebase, blocked…) say it can't yet.
         match status {
-            "checking" | "unchecked" | "preparing" | "cannot_be_merged_recheck" => None,
-            "conflict" | "cannot_be_merged" | "broken_status" => Some(false),
-            _ => Some(true),
+            "mergeable" | "can_be_merged" => Some(true),
+            "checking"
+            | "unchecked"
+            | "preparing"
+            | "approvals_syncing"
+            | "cannot_be_merged_recheck"
+            | "" => None,
+            _ => Some(false),
         }
     }
 }
@@ -278,7 +285,9 @@ impl GitLab {
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
         self.http
             .request(method, format!("{}{path}", self.api))
-            .header("PRIVATE-TOKEN", &self.token)
+            // A standard header, which HTTP clients drop on redirects elsewhere (GitLab
+            // takes personal access tokens as Bearer tokens).
+            .bearer_auth(&self.token)
     }
 
     async fn send(&self, req: RequestBuilder) -> Result<Response> {

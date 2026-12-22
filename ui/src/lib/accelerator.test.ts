@@ -37,6 +37,19 @@ describe('matchesAccelerator', () => {
     expect(matchesAccelerator('CmdOrCtrl+Shift+P', key('KeyP', { ctrlKey: true, shiftKey: true }), true)).toBe(false);
     expect(matchesAccelerator('CmdOrCtrl+Shift+P', key('KeyP', { metaKey: true, shiftKey: true }), true)).toBe(true);
   });
+  it('goes by the letter the layout types, and ignores AltGr', () => {
+    // French AZERTY: the key where W is on a US keyboard types Z.
+    const azertyZ = { ...key('KeyW', { ctrlKey: true }), key: 'z' };
+    expect(matchesAccelerator('CmdOrCtrl+Z', azertyZ, false)).toBe(true);
+    expect(matchesAccelerator('CmdOrCtrl+W', azertyZ, false)).toBe(false);
+    // A non-Latin layout falls back to the physical key.
+    expect(matchesAccelerator('CmdOrCtrl+W', { ...key('KeyW', { ctrlKey: true }), key: 'ц' }, false)).toBe(true);
+    // Polish AltGr+S types ś (reported as Ctrl+Alt+S).
+    const altGr = { ...key('KeyS', { ctrlKey: true, altKey: true }), key: 'ś', getModifierState: (k: string) => k === 'AltGraph' };
+    expect(matchesAccelerator('CmdOrCtrl+Alt+S', altGr, false)).toBe(false);
+    expect(acceleratorFromEvent(altGr, false)).toBeNull();
+  });
+
   it('needs exactly the modifiers', () => {
     expect(matchesAccelerator('CmdOrCtrl+P', key('KeyP', { ctrlKey: true, shiftKey: true }), false)).toBe(false);
     expect(matchesAccelerator('CmdOrCtrl+,', key('Comma', { ctrlKey: true }), false)).toBe(true);

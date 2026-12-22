@@ -153,11 +153,10 @@ impl Default for AppState {
 }
 
 impl AppState {
-    /// Missing or unreadable state starts fresh: it is only a convenience.
+    /// Missing state starts fresh. Damaged state: the previous version, keeping a copy of
+    /// the damaged file (workspaces and the repository list matter).
     pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<AppState>(&t).ok())
+        crate::atomic::read_json::<AppState>(path)
             .map(Self::normalized)
             .unwrap_or_default()
     }

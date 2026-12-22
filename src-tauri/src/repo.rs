@@ -328,7 +328,8 @@ pub async fn repo_clone(
     let askpass = askpass.inner().clone();
     blocking(move || {
         // Private repositories may ask for credentials.
-        let prompts = crate::askpass::Session::start(askpass)?;
+        let scope = crate::askpass::Scope::for_urls(true, [url.trim()]);
+        let prompts = crate::askpass::Session::start(askpass, scope)?;
         let git = git.with_env(prompts.env());
         git.clone_repo(url.trim(), &dest, submodules, |line| {
             let _ = progress.send(line.to_owned());

@@ -234,7 +234,7 @@ async fn merges_closes_and_comments() {
         ),
         ("PATCH /repos/o/r/pulls/7", ok(pull(7, false))),
         (
-            "DELETE /repos/o/r/git/refs/heads/feature/x",
+            "DELETE /repos/o/r/git/refs/heads/feature/x%2312",
             vec![(204, String::new())],
         ),
         (
@@ -268,7 +268,8 @@ async fn merges_closes_and_comments() {
     .await
     .unwrap();
     gh.set_pull_open("o", "r", 7, false).await.unwrap();
-    gh.delete_branch("o", "r", "feature/x").await.unwrap();
+    // `#` would otherwise end the path: `feature/x` would be deleted instead.
+    gh.delete_branch("o", "r", "feature/x#12").await.unwrap();
     assert_eq!(
         gh.add_comment("o", "r", 7, "Looks good")
             .await

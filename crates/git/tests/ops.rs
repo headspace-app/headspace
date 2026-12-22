@@ -545,7 +545,7 @@ fn binary_conflicts_keep_both_or_use_a_file() {
     let theirs = r.conflict_bytes("logo.png", false).unwrap().unwrap();
     assert_eq!(theirs, png(3));
 
-    let other = g.keep_both(d, "logo.png", &theirs).unwrap();
+    let other = g.keep_both(d, "logo.png").unwrap();
     assert_eq!(other, "logo (theirs).png");
     assert_eq!(std::fs::read(d.join("logo.png")).unwrap(), png(2));
     assert_eq!(std::fs::read(d.join(&other)).unwrap(), png(3));
@@ -569,4 +569,27 @@ fn binary_conflicts_keep_both_or_use_a_file() {
     );
     assert_eq!(status, "M  icon.png\nA  \"logo (theirs).png\"\n");
     assert_eq!(git(d, &["diff", "--name-only", "--diff-filter=U"]), "");
+}
+
+#[test]
+fn force_push_refuses_commits_only_fetched() {
+    let r = remote();
+    let g = Git::default();
+    // A colleague pushes; we fetch (as automatic fetch does) but never merge it.
+    commit(&r.a, "a.txt", "from a\n", "a");
+    quiet(|p| g.push(&r.a, &push_opts("main", false), p))
+        .0
+        .unwrap();
+    git(&r.b, &["fetch", "-q"]);
+    commit(&r.b, "b.txt", "from b\n", "b");
+    let force = PushOptions {
+        force: true,
+        ..push_opts("main", false)
+    };
+    let err = quiet(|p| g.push(&r.b, &force, p)).0.unwrap_err();
+    assert!(err.to_string().contains("rejected"), "{err}");
+    // Once merged in, the force push goes through.
+    git(&r.b, &["merge", "-q", "--no-edit", "origin/main"]);
+    quiet(|p| g.push(&r.b, &force, p)).0.unwrap();
+    let _ = &r.server;
 }

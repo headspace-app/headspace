@@ -70,6 +70,7 @@
         <button
           class="close"
           title={withShortcut('Close Tab', acceleratorOf('close-tab'))}
+          aria-label="Close {tabTitle(tab)}"
           onmousedown={(e) => e.stopPropagation()}
           onclick={(e) => {
             e.stopPropagation();
@@ -161,10 +162,13 @@
     display: flex;
     align-items: stretch;
   }
+  /* Many tabs shrink down to their icon (and close button on hover), so none slides under
+     the workspace button or the window controls; the active one keeps room for its name. */
   .tab {
     position: relative;
     flex: 0 1 240px;
-    min-width: 90px;
+    min-width: 40px;
+    overflow: hidden;
     display: flex;
     align-items: center;
     gap: 7px;
@@ -184,6 +188,8 @@
     background: var(--bg-hover);
   }
   .tab.active {
+    flex-shrink: 0.2;
+    min-width: 120px;
     color: var(--fg);
     background: var(--bg-tab-active);
     /* Merge with the toolbar below. */

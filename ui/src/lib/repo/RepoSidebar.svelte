@@ -97,13 +97,13 @@
 
   function stashMenu(s: Stash) {
     void popup([
-      { label: 'Apply Stash', action: () => void repo.stashApply(s.index, false) },
-      { label: 'Pop Stash', action: () => void repo.stashApply(s.index, true) },
+      { label: 'Apply Stash', action: () => void repo.stashApply(s, false) },
+      { label: 'Pop Stash', action: () => void repo.stashApply(s, true) },
       'separator',
       {
         label: 'Delete Stash…',
         action: async () => {
-          if (await confirmDanger(`Delete the stash “${s.message}”? This can't be undone.`, 'Delete')) await repo.stashDrop(s.index);
+          if (await confirmDanger(`Delete the stash “${s.message}”? This can't be undone.`, 'Delete')) await repo.stashDrop(s);
         },
       },
     ]);

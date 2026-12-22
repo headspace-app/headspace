@@ -178,7 +178,7 @@ pub fn rebase_todo(steps: &[RebaseStep], dir: &Path) -> Result<(String, Vec<(Str
             let file = dir.join(format!("message-{n}"));
             files.push((file.to_string_lossy().into_owned(), format!("{message}\n")));
             todo.push_str(&format!(
-                "exec git commit --amend --allow-empty --no-verify --cleanup=strip -F {}\n",
+                "exec git commit --amend --allow-empty --no-verify --cleanup=whitespace -F {}\n",
                 sh_quote(&file)
             ));
         }
@@ -245,8 +245,13 @@ impl Git {
             ResetMode::Mixed => "--mixed",
             ResetMode::Hard => "--hard",
         };
-        self.run(dir, &["reset", "-q", flag, arg(rev, "revision")?], None)
-            .map(drop)
+        // `--`: a revision, even when a file or folder has the same name.
+        self.run(
+            dir,
+            &["reset", "-q", flag, arg(rev, "revision")?, "--"],
+            None,
+        )
+        .map(drop)
     }
 
     /// Run an interactive rebase of the current branch from `onto` (`None`: from the first
@@ -334,7 +339,7 @@ mod tests {
         assert_eq!(
             todo,
             "pick aaaaaaa\npick bbbbbbb\nexec git commit --amend --allow-empty --no-verify \
-             --cleanup=strip -F '/r/.git/headspace-rebase/message-1'\nfixup ccccccc\n\
+             --cleanup=whitespace -F '/r/.git/headspace-rebase/message-1'\nfixup ccccccc\n\
              drop ddddddd\nedit eeeeeee\n"
         );
         assert_eq!(files[0].1, "New subject\n\nBody\n");

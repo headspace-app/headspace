@@ -306,7 +306,14 @@ impl Git {
                     .unwrap_or_else(|| format!("{} {name}", capitalized(kind.label())));
                 self.run(
                     dir,
-                    &["tag", "-a", "-F", "-", arg(&tag, "tag")?],
+                    &[
+                        "tag",
+                        "-a",
+                        "--cleanup=whitespace",
+                        "-F",
+                        "-",
+                        arg(&tag, "tag")?,
+                    ],
                     Some(&message),
                 )?;
                 if self.merge_into(dir, &back, &branch)? == Outcome::Conflicts {

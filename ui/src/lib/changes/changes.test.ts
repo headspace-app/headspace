@@ -22,6 +22,8 @@ describe('ignorePatterns', () => {
   it('offers the file, its extension and its folder', () => {
     expect(ignorePatterns('build/out.log')).toEqual(['/build/out.log', '*.log', '/build/']);
     expect(ignorePatterns('.env')).toEqual(['/.env']);
+    // Glob characters match only themselves.
+    expect(ignorePatterns('app/[id]/file*.txt')).toEqual(['/app/\\[id\\]/file\\*.txt', '*.txt', '/app/\\[id\\]/']);
   });
 });
 

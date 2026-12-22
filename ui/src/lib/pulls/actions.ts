@@ -163,14 +163,14 @@ export async function mergePullRequest(repo: RepoTab, remote: HostedRemote, pull
   });
   if (!v) return;
   try {
-    await ipc.repoMergePullRequest(
+    const note = await ipc.repoMergePullRequest(
       repo.id,
       remote.remote,
       d.number,
       { method: v.method as MergeMethod, title: String(v.title), message: String(v.message), sha: d.headSha },
       sameRepo && v.delete ? d.headRef : null,
     );
-    repo.notice = `Merged pull request #${d.number}. Fetch to get the merge.`;
+    repo.notice = `Merged pull request #${d.number}. Fetch to get the merge.${note ? ` ${note}` : ''}`;
   } catch (e) {
     repo.notice = `Could not merge #${d.number}: ${e}`;
   }

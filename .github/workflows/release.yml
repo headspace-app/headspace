@@ -118,8 +118,15 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
-        # The release config adds the update address and the update files.
-        run: pnpm tauri build --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
+        # The release config adds the update address and the update files. The Windows
+        # Installer (MSI) only takes numeric versions, so a prerelease (v0.2.0-beta.1) is
+        # built for Windows with the setup.exe alone.
+        run: |
+          bundles=""
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            case "$GITHUB_REF_NAME" in *-*) bundles="--bundles nsis" ;; esac
+          fi
+          pnpm tauri build --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json $bundles
       - name: Collect the files
         run: |
           bundle="target/${{ matrix.target }}/release/bundle"

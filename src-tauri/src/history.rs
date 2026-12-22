@@ -8,7 +8,7 @@ use tauri::State;
 use crate::commands::{CmdResult, CommandError, blocking};
 use crate::config::AppConfig;
 use crate::repo::Repos;
-use crate::working::{context, inside};
+use crate::working::{context, inside, inside_real};
 
 #[tauri::command]
 pub async fn repo_cherry_pick(
@@ -136,7 +136,7 @@ pub async fn repo_read_file(
     path: String,
 ) -> CmdResult<String> {
     let (dir, _, _) = context(&repos, &config, id)?;
-    let full = inside(&dir, &path)?;
+    let full = inside_real(&dir, &path)?;
     blocking(move || {
         let bytes = std::fs::read(&full)
             .map_err(|e| CommandError::Other(format!("Could not read {path}: {e}")))?;
@@ -159,7 +159,7 @@ pub async fn repo_resolve_file(
     content: String,
 ) -> CmdResult {
     let (dir, _, git) = context(&repos, &config, id)?;
-    let full = inside(&dir, &path)?;
+    let full = inside_real(&dir, &path)?;
     blocking(move || {
         std::fs::write(&full, content)
             .map_err(|e| CommandError::Other(format!("Could not save {path}: {e}")))?;

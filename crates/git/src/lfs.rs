@@ -155,6 +155,8 @@ pub fn lfs_pointer(text: &[u8]) -> Option<LfsPointer> {
 /// Patterns under "Listing excluded patterns" are left out.
 pub fn parse_track_list(output: &str) -> Vec<String> {
     let mut excluded = false;
+    // The same pattern can be in several .gitattributes files: list it once.
+    let mut seen = std::collections::HashSet::new();
     output
         .lines()
         .filter(|l| {
@@ -169,7 +171,7 @@ pub fn parse_track_list(output: &str) -> Vec<String> {
                 Some(i) if l.ends_with(')') => &l[..i],
                 _ => l,
             };
-            (!pattern.is_empty()).then(|| pattern.to_owned())
+            (!pattern.is_empty() && seen.insert(pattern.to_owned())).then(|| pattern.to_owned())
         })
         .collect()
 }
@@ -302,5 +304,7 @@ mod tests {
         let out = "Listing tracked patterns\n    *.psd (.gitattributes)\n    assets/*.bin (assets/.gitattributes)\nListing excluded patterns\n    *.txt (.gitattributes)\n";
         assert_eq!(parse_track_list(out), vec!["*.psd", "assets/*.bin"]);
         assert!(parse_track_list("Listing tracked patterns\n").is_empty());
+        let twice = "Listing tracked patterns\n    *.psd (.gitattributes)\n    *.psd (art/.gitattributes)\n";
+        assert_eq!(parse_track_list(twice), vec!["*.psd"]);
     }
 }

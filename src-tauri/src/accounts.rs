@@ -159,7 +159,8 @@ pub(crate) fn service_of(p: Provider) -> Service {
     }
 }
 
-/// `github.com`, `https://git.example.com/` → the bare, lowercase host.
+/// `github.com`, `https://git.example.com:8443/` → the lowercase host, with a port other
+/// than 443 (as [`headspace_hosting::parse_remote`] and the credential prompts name it).
 fn clean_host(host: &str) -> CmdResult<String> {
     let h = host.trim();
     let h = h
@@ -167,6 +168,8 @@ fn clean_host(host: &str) -> CmdResult<String> {
         .or_else(|| h.strip_prefix("http://"))
         .unwrap_or(h);
     let h = h.split('/').next().unwrap_or_default().to_lowercase();
+    // As remotes and git's prompts name it: the port only when it isn't https's own.
+    let h = h.strip_suffix(":443").map(str::to_owned).unwrap_or(h);
     if h.is_empty()
         || !h
             .chars()

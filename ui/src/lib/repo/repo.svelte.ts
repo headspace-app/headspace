@@ -63,6 +63,12 @@ export class RepoTab {
    * is selected. Includes the selected row.
    */
   multi = new SvelteMap<number, HistoryRow>();
+  /** The far end of a Shift-selection (the selected commit is the other end). */
+  rangeEnd = $state<number | null>(null);
+  /** Bumped by every selection the user makes: a reload restores its selection only if
+   *  this didn't change meanwhile. */
+  #selections = 0;
+  #ranges = 0;
   selectedOid = $state<string | null>(null);
   details = $state<CommitDetails | null>(null);
   detailsError = $state<string | null>(null);
@@ -92,7 +98,8 @@ export class RepoTab {
   /** The Pull Requests view: open one at this number when it next shows. */
   pullToShow = $state<{ remote: string; number: number } | null>(null);
   /** The commit message being written. */
-  draft = $state({ subject: '', body: '', amend: false, loadedFromHead: false, loadedFromOperation: false });
+  /** `filledFor`: the operation message already put in once (not again after it's cleared). */
+  draft = $state({ subject: '', body: '', amend: false, loadedFromHead: false, loadedFromOperation: false, filledFor: null as string | null });
 
   #pages = new SvelteMap<number, HistoryRow[]>();
   #loading = new Set<number>();
@@ -143,9 +150,10 @@ export class RepoTab {
     }
     if (history) {
       const selected = this.selectedOid;
+      const made = this.#selections;
       await this.loadHistory(true);
       const index = selected ? await ipc.repoFindCommit(this.id, selected).catch(() => null) : null;
-      if (index !== null) this.selectedIndex = index;
+      if (index !== null && made === this.#selections) this.selectedIndex = index;
     }
   }
 
@@ -308,8 +316,8 @@ export class RepoTab {
   commit = (message: string, amend: boolean) => this.#run(() => ipc.repoCreateCommit(this.id, message, amend), true);
   stashSave = (message: string, includeUntracked: boolean, keepIndex: boolean) =>
     this.#run(() => ipc.repoStashSave(this.id, message, includeUntracked, keepIndex), true);
-  stashApply = (index: number, pop: boolean) => this.#run(() => ipc.repoStashApply(this.id, index, pop), true);
-  stashDrop = (index: number) => this.#run(() => ipc.repoStashDrop(this.id, index), true);
+  stashApply = (s: ipc.Stash, pop: boolean) => this.#run(() => ipc.repoStashApply(this.id, s.index, s.oid, pop), true);
+  stashDrop = (s: ipc.Stash) => this.#run(() => ipc.repoStashDrop(this.id, s.index, s.oid), true);
   continueOperation = () => this.#run(() => ipc.repoContinue(this.id), true);
   skipCommit = () => this.#run(() => ipc.repoSkip(this.id), true);
   abortOperation = () => this.#run(() => ipc.repoAbort(this.id), true);
@@ -353,11 +361,15 @@ export class RepoTab {
   async refresh(change: { refs: boolean; files: boolean }) {
     if (change.refs) {
       const selected = this.selectedOid;
+      const made = this.#selections;
       this.info = await ipc.repoInfo(this.id).catch(() => this.info);
       await Promise.all([this.loadRefs(), this.loadHistory(true)]);
-      // Keep the same commit selected if it still exists.
+      // Keep the same commit selected if it still exists, unless the user picked another
+      // one while this reloaded.
       const index = selected ? await ipc.repoFindCommit(this.id, selected).catch(() => null) : null;
-      if (index !== null) this.selectedIndex = index;
+      if (made !== this.#selections) {
+        // Their choice stands.
+      } else if (index !== null) this.selectedIndex = index;
       else if (this.count > 0) await this.selectHead();
       else this.clearSelection();
     }
@@ -470,7 +482,10 @@ export class RepoTab {
     }
     if (this.multi.has(index)) {
       this.multi.delete(index);
-      if (this.multi.size === 1) this.multi.clear();
+      const rest = [...this.multi.keys()];
+      if (rest.length === 1) this.multi.clear();
+      // The commit shown was the one taken out: show one that is still selected.
+      if (this.selectedIndex === index && rest.length) await this.select(rest[rest.length - 1], true);
       return;
     }
     const row = await this.rowAsync(index);
@@ -483,18 +498,25 @@ export class RepoTab {
   async selectRange(index: number, positions: number[] | null) {
     const anchor = this.selectedIndex;
     if (anchor === null || anchor === index) return this.select(index);
+    this.#selections++;
+    const range = ++this.#ranges;
+    this.rangeEnd = index;
     // `positions` lists the rows shown (when filtered by a search); otherwise every row.
     const from = positions ? positions.indexOf(anchor) : anchor;
     const to = positions ? positions.indexOf(index) : index;
     if (from < 0 || to < 0) return this.select(index);
     const lo = Math.min(from, to);
     const hi = Math.min(Math.max(from, to), lo + 999);
-    this.multi.clear();
+    // Built aside, so a newer range (fast Shift-clicks) isn't mixed with this one.
+    const rows = new Map<number, HistoryRow>();
     for (let p = lo; p <= hi; p++) {
       const i = positions ? positions[p] : p;
       const row = await this.rowAsync(i);
-      if (row) this.multi.set(i, row);
+      if (range !== this.#ranges) return;
+      if (row) rows.set(i, row);
     }
+    this.multi.clear();
+    for (const [i, row] of rows) this.multi.set(i, row);
   }
 
   /** The selected commits, newest first (as listed). */
@@ -502,9 +524,12 @@ export class RepoTab {
     return [...this.multi.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => r);
   }
 
-  async select(index: number) {
+  /** Select one commit; `keepRange` keeps a Shift-selection's far end (Ctrl-clicks). */
+  async select(index: number, keepRange = false) {
     if (index < 0 || index >= this.count) return;
     this.view = 'commits';
+    this.#selections++;
+    if (!keepRange) this.rangeEnd = null;
     this.selectedIndex = index;
     const row = await this.rowAsync(index);
     if (!row || this.selectedIndex !== index) return;

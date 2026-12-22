@@ -57,7 +57,7 @@ pub enum Field {
 type Known = Box<dyn Fn(Field, &str) -> Option<String> + Send + Sync>;
 
 /// `Username for 'https://github.com': ` and `Password for 'https://me@github.com': `: which
-/// field, for which host (lowercase, without user or port). Only HTTPS.
+/// field, for which server ([`https_server`]). Only HTTPS.
 pub fn git_question(prompt: &str) -> Option<(Field, String)> {
     let p = prompt.trim();
     let (field, rest) = if let Some(r) = p.strip_prefix("Username for '") {
@@ -65,15 +65,20 @@ pub fn git_question(prompt: &str) -> Option<(Field, String)> {
     } else {
         (Field::Password, p.strip_prefix("Password for '")?)
     };
-    let url = rest.split('\'').next()?;
-    let authority = url.strip_prefix("https://")?.split('/').next()?;
-    let host = authority
-        .rsplit('@')
-        .next()?
-        .split(':')
-        .next()?
-        .to_lowercase();
-    (!host.is_empty()).then_some((field, host))
+    Some((field, https_server(rest.split('\'').next()?)?))
+}
+
+/// The server of an `https://` URL as accounts name it: lowercase, without the user, with
+/// the port only when it isn't 443 (`git.corp.example:8443`).
+pub fn https_server(url: &str) -> Option<String> {
+    let rest = url
+        .get(..8)
+        .filter(|s| s.eq_ignore_ascii_case("https://"))
+        .map(|_| &url[8..])?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?.to_lowercase();
+    let host = host.strip_suffix(":443").unwrap_or(&host).to_owned();
+    (!host.is_empty() && !host.starts_with(':')).then_some(host)
 }
 
 pub struct Askpass {
@@ -96,10 +101,14 @@ impl Askpass {
         })
     }
 
-    /// Answer from a signed-in account, or ask the user and wait for the answer (`None` when
-    /// cancelled or timed out).
-    fn ask(&self, prompt: &str, interactive: bool) -> Option<String> {
-        if let Some(answer) = git_question(prompt).and_then(|(f, host)| (self.known)(f, &host)) {
+    /// Answer from a signed-in account (only for `servers`, the ones this operation
+    /// connects to), or ask the user and wait for the answer (`None` when cancelled or timed
+    /// out).
+    fn ask(&self, prompt: &str, interactive: bool, servers: &[String]) -> Option<String> {
+        if let Some(answer) = git_question(prompt)
+            .filter(|(_, host)| servers.contains(host))
+            .and_then(|(f, host)| (self.known)(f, &host))
+        {
             return Some(answer);
         }
         if !interactive {
@@ -244,7 +253,7 @@ fn random_token() -> String {
 fn serve(
     askpass: &Askpass,
     token: &str,
-    interactive: bool,
+    scope: &Scope,
     stream: impl Read + Write,
 ) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream);
@@ -254,7 +263,7 @@ fn serve(
     reader.read_line(&mut got)?;
     reader.read_line(&mut prompt)?;
     let answer = if got.trim_end() == token {
-        askpass.ask(&prompt, interactive)
+        askpass.ask(&prompt, scope.interactive, &scope.servers)
     } else {
         None
     };
@@ -272,7 +281,7 @@ fn serve(
 fn accept_loop<S: Read + Write>(
     askpass: Arc<Askpass>,
     token: String,
-    interactive: bool,
+    scope: Scope,
     stop: Arc<AtomicBool>,
     mut accept: impl FnMut() -> std::io::Result<S> + Send + 'static,
 ) {
@@ -283,7 +292,7 @@ fn accept_loop<S: Read + Write>(
                 break;
             }
             if let Ok(s) = stream {
-                let _ = serve(&askpass, &token, interactive, s);
+                let _ = serve(&askpass, &token, &scope, s);
             }
         }
     });
@@ -292,12 +301,36 @@ fn accept_loop<S: Read + Write>(
 #[cfg(unix)]
 static NEXT_SOCKET: AtomicU64 = AtomicU64::new(1);
 
+/// What an operation's prompts may be answered with.
+#[derive(Clone)]
+pub struct Scope {
+    /// False for background work: only signed-in accounts answer, nobody is asked.
+    pub interactive: bool,
+    /// The servers (as [`https_server`] names them) the operation connects to: only their
+    /// accounts answer, so a hook or helper git runs can't ask for another server's token.
+    pub servers: Arc<Vec<String>>,
+}
+
+impl Scope {
+    /// For an operation that connects to these URLs (other than HTTPS ones don't count).
+    pub fn for_urls<'a>(interactive: bool, urls: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut servers: Vec<String> = urls.into_iter().filter_map(https_server).collect();
+        servers.sort();
+        servers.dedup();
+        Self {
+            interactive,
+            servers: Arc::new(servers),
+        }
+    }
+}
+
+/// Requests must arrive promptly: a connection that sends nothing can't hold up the others.
+const READ_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Where one operation's prompts are received; dropped when the operation ends.
 pub struct Session {
     address: Address,
     token: String,
-    /// False for background work: only signed-in accounts answer, nobody is asked.
-    interactive: bool,
     stop: Arc<AtomicBool>,
 }
 
@@ -306,75 +339,61 @@ fn fail(e: std::io::Error) -> CommandError {
 }
 
 impl Session {
-    pub fn start(askpass: Arc<Askpass>) -> CmdResult<Self> {
-        Self::start_as(askpass, true)
-    }
-
-    /// For background work (automatic fetch): never shows a prompt.
-    pub fn start_quiet(askpass: Arc<Askpass>) -> CmdResult<Self> {
-        Self::start_as(askpass, false)
-    }
-
-    fn start_as(askpass: Arc<Askpass>, interactive: bool) -> CmdResult<Self> {
+    pub fn start(askpass: Arc<Askpass>, scope: Scope) -> CmdResult<Self> {
         #[cfg(unix)]
-        return Self::start_unix(askpass, interactive);
+        return Self::start_unix(askpass, scope);
         #[cfg(not(unix))]
-        return Self::start_tcp(askpass, interactive);
+        return Self::start_tcp(askpass, scope);
     }
 
     /// A socket in a folder only this user can open.
     #[cfg(unix)]
-    fn start_unix(askpass: Arc<Askpass>, interactive: bool) -> CmdResult<Self> {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        let dir = std::env::temp_dir().join(format!("headspace-askpass-{}", std::process::id()));
-        if !dir.is_dir() {
-            std::fs::DirBuilder::new()
-                .mode(0o700)
-                .recursive(true)
-                .create(&dir)
-                .map_err(fail)?;
-        }
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(fail)?;
+    fn start_unix(askpass: Arc<Askpass>, scope: Scope) -> CmdResult<Self> {
+        let dir = socket_dir().map_err(fail)?;
         let path = dir.join(format!(
             "{}.sock",
             NEXT_SOCKET.fetch_add(1, Ordering::SeqCst)
         ));
         let _ = std::fs::remove_file(&path);
         let listener = std::os::unix::net::UnixListener::bind(&path).map_err(fail)?;
-        let session = Self::new(Address::Unix(path), interactive);
+        let session = Self::new(Address::Unix(path));
         accept_loop(
             askpass,
             session.token.clone(),
-            session.interactive,
+            scope,
             session.stop.clone(),
-            move || listener.accept().map(|(s, _)| s),
+            move || {
+                let (s, _) = listener.accept()?;
+                s.set_read_timeout(Some(READ_TIMEOUT))?;
+                Ok(s)
+            },
         );
         Ok(session)
     }
 
     /// A loopback port; the token keeps other programs out.
     #[cfg_attr(unix, allow(dead_code))]
-    fn start_tcp(askpass: Arc<Askpass>, interactive: bool) -> CmdResult<Self> {
+    fn start_tcp(askpass: Arc<Askpass>, scope: Scope) -> CmdResult<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(fail)?;
-        let session = Self::new(
-            Address::Tcp(listener.local_addr().map_err(fail)?),
-            interactive,
-        );
+        let session = Self::new(Address::Tcp(listener.local_addr().map_err(fail)?));
         accept_loop(
             askpass,
             session.token.clone(),
-            session.interactive,
+            scope,
             session.stop.clone(),
-            move || listener.accept().map(|(s, _)| s),
+            move || {
+                let (s, _) = listener.accept()?;
+                s.set_read_timeout(Some(READ_TIMEOUT))?;
+                Ok(s)
+            },
         );
         Ok(session)
     }
 
-    fn new(address: Address, interactive: bool) -> Self {
+    fn new(address: Address) -> Self {
         Self {
             address,
             token: random_token(),
-            interactive,
             stop: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -391,11 +410,39 @@ impl Session {
             ("SSH_ASKPASS".to_owned(), exe),
             ("SSH_ASKPASS_REQUIRE".to_owned(), "force".to_owned()),
         ];
-        // Older ssh only uses SSH_ASKPASS when DISPLAY is set.
-        if cfg!(unix) && std::env::var_os("DISPLAY").is_none() {
+        // Older ssh only uses SSH_ASKPASS when DISPLAY is set (macOS ssh honours
+        // SSH_ASKPASS_REQUIRE, and X programs there shouldn't look for a display).
+        if cfg!(target_os = "linux") && std::env::var_os("DISPLAY").is_none() {
             env.push(("DISPLAY".to_owned(), ":0".to_owned()));
         }
         env
+    }
+}
+
+/// This run's folder for prompt sockets: a new, randomly named folder only this user can
+/// open, in the user's runtime folder when there is one (Linux: removed at logout), else in
+/// the temporary folder. Creating it fails rather than reuse a folder someone else made.
+#[cfg(unix)]
+fn socket_dir() -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    if let Some(d) = DIR.get() {
+        return Ok(d.clone());
+    }
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join(format!("headspace-askpass-{}", &random_token()[..16]));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    Ok(DIR.get_or_init(|| dir).clone())
+}
+
+/// Remove this run's socket folder (when quitting).
+pub fn cleanup() {
+    #[cfg(unix)]
+    if let Ok(d) = socket_dir() {
+        let _ = std::fs::remove_dir_all(d);
     }
 }
 
@@ -423,8 +470,17 @@ mod tests {
         );
         assert_eq!(
             git_question("Password for 'https://me@Git.Corp.example:8443': "),
-            Some((Field::Password, "git.corp.example".to_owned()))
+            Some((Field::Password, "git.corp.example:8443".to_owned()))
         );
+        assert_eq!(
+            git_question("Password for 'https://github.com:443': "),
+            gh(Field::Password)
+        );
+        assert_eq!(
+            https_server("HTTPS://GitHub.com/o/r.git").as_deref(),
+            Some("github.com")
+        );
+        assert_eq!(https_server("git@github.com:o/r.git"), None);
         assert_eq!(git_question("Password for 'http://github.com': "), None);
         assert_eq!(
             git_question("Enter passphrase for key '/Users/me/.ssh/id_ed25519': "),
@@ -471,7 +527,8 @@ mod tests {
     fn answers_from_accounts_without_asking() {
         // The user would answer "typed"; the account answers first for github.com only.
         let a = answering(Some("typed"));
-        let ask = |p, interactive| a.ask(p, interactive);
+        let servers = vec!["github.com".to_owned(), "gitlab.com".to_owned()];
+        let ask = |p, interactive| a.ask(p, interactive, &servers);
         let gh = "Password for 'https://me@github.com': ";
         let other = "Password for 'https://gitlab.com': ";
         assert_eq!(ask(gh, true).as_deref(), Some("account-token"));
@@ -483,6 +540,10 @@ mod tests {
         // In the background, only accounts answer.
         assert_eq!(ask(gh, false).as_deref(), Some("account-token"));
         assert_eq!(ask(other, false), None);
+        // Not a server this operation connects to (a hook asking for it): never the
+        // account's token.
+        assert_eq!(a.ask(gh, false, &["gitlab.com".to_owned()]), None);
+        assert_eq!(a.ask(gh, true, &[]).as_deref(), Some("typed"));
     }
 
     fn round_trip(session: &Session) -> (Option<String>, Option<String>) {
@@ -497,16 +558,17 @@ mod tests {
 
     #[test]
     fn tcp_round_trip() {
-        let s = Session::start_tcp(answering(Some("s3cret pass")), true).unwrap();
+        let scope = || Scope::for_urls(true, []);
+        let s = Session::start_tcp(answering(Some("s3cret pass")), scope()).unwrap();
         assert_eq!(round_trip(&s), (Some("s3cret pass".into()), None));
-        let cancelled = Session::start_tcp(answering(None), true).unwrap();
+        let cancelled = Session::start_tcp(answering(None), scope()).unwrap();
         assert_eq!(round_trip(&cancelled).0, None);
     }
 
     #[cfg(unix)]
     #[test]
     fn unix_round_trip() {
-        let s = Session::start(answering(Some("pw"))).unwrap();
+        let s = Session::start(answering(Some("pw")), Scope::for_urls(true, [])).unwrap();
         assert_eq!(round_trip(&s), (Some("pw".into()), None));
     }
 }

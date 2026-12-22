@@ -143,7 +143,14 @@ impl Git {
             arg(&o.branch, "branch")?,
             arg(&o.remote_branch, "branch")?
         );
-        let mut args = vec!["push", "--progress"];
+        // With a force push, also refuse when the remote branch has commits that were
+        // fetched (automatic fetch included) but never merged here: the lease alone only
+        // checks that the remote didn't move since the last fetch. Git before 2.30 ignores it.
+        let mut args = if o.force {
+            vec!["-c", "push.useForceIfIncludes=true", "push", "--progress"]
+        } else {
+            vec!["push", "--progress"]
+        };
         if o.set_upstream {
             args.push("--set-upstream");
         }
@@ -265,7 +272,9 @@ impl Git {
         if current == branch {
             return self.run(dir, &["merge", "--ff-only", onto], None).map(drop);
         }
-        let base = self.run(dir, &["merge-base", branch, onto], None)?;
+        // The full name: a tag with the branch's name would otherwise win.
+        let full = format!("refs/heads/{branch}");
+        let base = self.run(dir, &["merge-base", &full, onto], None)?;
         let tip = self.run(dir, &["rev-parse", &format!("refs/heads/{branch}")], None)?;
         if base.trim() != tip.trim() {
             return Err(Error::Cli(format!(
@@ -445,14 +454,33 @@ impl Git {
         }
     }
 
-    /// Resolve a conflict keeping both versions: ours stays at `path`, theirs (`theirs`, its
-    /// bytes) is written next to it as `name (theirs).ext` (see `both_path`). Both are staged.
-    /// Returns the second file's path.
-    pub fn keep_both(&self, dir: &Path, path: &str, theirs: &[u8]) -> Result<String> {
+    /// Resolve a conflict keeping both versions: ours stays at `path`, theirs is written
+    /// next to it as `name (theirs).ext` (see `both_path`). Both are staged. Returns the
+    /// second file's path.
+    ///
+    /// Git writes theirs out (`checkout-index --temp`), so it goes through the same filters
+    /// as a checkout: Git LFS files are the real files, line endings as configured.
+    pub fn keep_both(&self, dir: &Path, path: &str) -> Result<String> {
         let other = both_path(path, "theirs", |p| dir.join(p).exists());
-        let full = dir.join(&other);
-        std::fs::write(&full, theirs)
-            .map_err(|e| Error::Cli(format!("Could not write {other}: {e}")))?;
+        let paths = [path.to_owned()];
+        let out = self.run(
+            dir,
+            &Self::with_paths(&["checkout-index", "--stage=3", "--temp"], &paths),
+            None,
+        )?;
+        let temp = out
+            .lines()
+            .find_map(|l| l.split_once('\t').map(|(t, _)| t.to_owned()))
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| {
+                Error::Cli(format!(
+                    "Their side deleted {path}: there's only one version to keep."
+                ))
+            })?;
+        std::fs::rename(dir.join(&temp), dir.join(&other)).map_err(|e| {
+            let _ = std::fs::remove_file(dir.join(&temp));
+            Error::Cli(format!("Could not write {other}: {e}"))
+        })?;
         self.take_side(dir, path, true, true)?;
         self.stage(dir, std::slice::from_ref(&other))?;
         Ok(other)
@@ -501,7 +529,11 @@ impl Git {
         let name = arg(name, "tag name")?;
         let target = arg(target, "revision")?;
         match message.map(str::trim).filter(|m| !m.is_empty()) {
-            Some(m) => self.run(dir, &["tag", "-a", "-F", "-", name, target], Some(m)),
+            Some(m) => self.run(
+                dir,
+                &["tag", "-a", "--cleanup=whitespace", "-F", "-", name, target],
+                Some(m),
+            ),
             None => self.run(dir, &["tag", name, target], None),
         }
         .map(drop)

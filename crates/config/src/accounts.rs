@@ -63,12 +63,10 @@ pub struct Accounts {
 }
 
 impl Accounts {
-    /// Missing or unreadable: no accounts (they can sign in again).
+    /// Missing: no accounts. Damaged: the previous version, keeping a copy of the damaged
+    /// file.
     pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+        crate::atomic::read_json(path).unwrap_or_default()
     }
 
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {

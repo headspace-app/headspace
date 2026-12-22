@@ -103,12 +103,12 @@ pub fn parse_blame(out: &str) -> Result<Blame> {
                 }
                 "author-time" => c.time = value.parse().unwrap_or(0),
                 "summary" => c.summary = value.to_owned(),
-                "filename" => c.path = value.to_owned(),
+                "filename" => c.path = unquote(value),
                 "previous" => {
                     if let Some((oid, path)) = value.split_once(' ') {
                         c.previous = Some(BlamePrevious {
                             oid: oid.to_owned(),
-                            path: path.to_owned(),
+                            path: unquote(path),
                         });
                     }
                 }
@@ -135,6 +135,44 @@ pub struct FileRevision {
     pub status: FileStatus,
 }
 
+/// A path as git prints it: as is, or C-quoted (`"r\\303\\251sum\\303\\251.txt"`) when it
+/// has non-ASCII or special characters.
+pub(crate) fn unquote(s: &str) -> String {
+    let Some(inner) = s.strip_prefix('"').and_then(|t| t.strip_suffix('"')) else {
+        return s.to_owned();
+    };
+    let mut bytes = Vec::with_capacity(inner.len());
+    let mut it = inner.bytes().peekable();
+    while let Some(b) = it.next() {
+        if b != b'\\' {
+            bytes.push(b);
+            continue;
+        }
+        match it.next() {
+            Some(d @ b'0'..=b'7') => {
+                let mut v = u32::from(d - b'0');
+                for _ in 0..2 {
+                    if let Some(&n @ b'0'..=b'7') = it.peek() {
+                        v = v * 8 + u32::from(n - b'0');
+                        it.next();
+                    }
+                }
+                bytes.push(v as u8);
+            }
+            Some(b'n') => bytes.push(b'\n'),
+            Some(b't') => bytes.push(b'\t'),
+            Some(b'r') => bytes.push(b'\r'),
+            Some(b'a') => bytes.push(7),
+            Some(b'b') => bytes.push(8),
+            Some(b'f') => bytes.push(12),
+            Some(b'v') => bytes.push(11),
+            Some(other) => bytes.push(other),
+            None => bytes.push(b'\\'),
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 const RECORD: char = '\u{1e}';
 const FIELD: char = '\u{1f}';
 
@@ -151,7 +189,8 @@ pub fn parse_file_log(out: &str) -> Vec<FileRevision> {
         let Some(change) = lines.map(str::trim_end).find(|l| !l.is_empty()) else {
             continue;
         };
-        let cols: Vec<&str> = change.split('\t').collect();
+        let cols: Vec<String> = change.split('\t').map(unquote).collect();
+        let cols: Vec<&str> = cols.iter().map(String::as_str).collect();
         let (status, path, old_path) = match (cols[0].chars().next(), cols.len()) {
             (Some('R'), 3) => (FileStatus::Renamed, cols[2], Some(cols[1])),
             (Some('C'), 3) => (FileStatus::Copied, cols[2], Some(cols[1])),
@@ -214,6 +253,19 @@ impl Git {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unquotes_paths() {
+        assert_eq!(unquote("plain.txt"), "plain.txt");
+        assert_eq!(unquote("\"r\\303\\251sum\\303\\251.txt\""), "résumé.txt");
+        assert_eq!(unquote("\"a\\tb \\\"q\\\" \\\\.txt\""), "a\tb \"q\" \\.txt");
+        let log = "\u{1e}abc\u{1f}Ann\u{1f}a@x\u{1f}20\u{1f}Rename\n\nR087\t\"old \\303\\251.rs\"\t\"n\\303\\251w.rs\"\n";
+        let revs = parse_file_log(log);
+        assert_eq!(
+            (revs[0].path.as_str(), revs[0].old_path.as_deref()),
+            ("néw.rs", Some("old é.rs"))
+        );
+    }
 
     #[test]
     fn parses_blame_porcelain() {

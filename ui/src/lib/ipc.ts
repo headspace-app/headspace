@@ -345,9 +345,10 @@ export const repoCreateCommit = (id: RepoId, message: string, amend: boolean) =>
 export const repoHeadMessage = (id: RepoId) => invoke<string>('repo_head_message', { id });
 export const repoStashSave = (id: RepoId, message: string, includeUntracked: boolean, keepIndex: boolean) =>
   invoke<void>('repo_stash_save', { id, message, includeUntracked, keepIndex });
-export const repoStashApply = (id: RepoId, index: number, pop: boolean) =>
-  invoke<void>('repo_stash_apply', { id, index, pop });
-export const repoStashDrop = (id: RepoId, index: number) => invoke<void>('repo_stash_drop', { id, index });
+/** A stash is found by its commit (`oid`); `index` is where it was listed. */
+export const repoStashApply = (id: RepoId, index: number, oid: string, pop: boolean) =>
+  invoke<void>('repo_stash_apply', { id, index, oid, pop });
+export const repoStashDrop = (id: RepoId, index: number, oid: string) => invoke<void>('repo_stash_drop', { id, index, oid });
 export const repoSwitchBranch = (id: RepoId, branch: string) => invoke<void>('repo_switch_branch', { id, branch });
 export const repoIgnore = (id: RepoId, pattern: string) => invoke<void>('repo_ignore', { id, pattern });
 export const repoReveal = (id: RepoId, path: string) => invoke<void>('repo_reveal', { id, path });
@@ -743,7 +744,7 @@ export const repoMergePullRequest = (
   number: number,
   merge: { method: MergeMethod; title: string; message: string; sha: string },
   deleteBranch: string | null,
-) => invoke<void>('repo_merge_pull_request', { id, remote, number, merge, deleteBranch });
+) => invoke<string | null>('repo_merge_pull_request', { id, remote, number, merge, deleteBranch });
 export const repoSetPullRequestOpen = (id: RepoId, remote: string, number: number, open: boolean) =>
   invoke<PullSummary>('repo_set_pull_request_open', { id, remote, number, open });
 export const repoPullRequestComment = (id: RepoId, remote: string, number: number, body: string) =>

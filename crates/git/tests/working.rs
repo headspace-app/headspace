@@ -102,7 +102,7 @@ fn apply(repo: &Repository, dir: &Path, path: &str, action: LineAction, lines: &
     let reverse = action != LineAction::Stage;
     Git::default()
         .apply(dir, &patch, cached, reverse)
-        .unwrap_or_else(|e| panic!("{e}\n{patch}"));
+        .unwrap_or_else(|e| panic!("{e}\n{}", String::from_utf8_lossy(&patch)));
 }
 
 #[test]
@@ -237,10 +237,19 @@ fn whole_files_commit_amend_and_stash() {
     g.stash_push(d, "wip", true, false).unwrap();
     assert!(r.status().unwrap().unstaged.is_empty());
     let mut r = Repository::open(d).unwrap();
-    assert_eq!(r.refs().unwrap().stashes[0].message, "On main: wip");
-    g.stash_apply(d, 0, false).unwrap();
+    let wip = r.refs().unwrap().stashes[0].clone();
+    assert_eq!(wip.message, "On main: wip");
+    // Another stash pushed since the list was read: the same stash is still found.
+    write(d, "a.txt", "other\n");
+    g.stash_push(d, "other", false, false).unwrap();
+    g.stash_apply(d, 0, &wip.oid, false).unwrap();
     assert_eq!(read(d, "a.txt"), "stashed\n");
-    g.stash_drop(d, 0).unwrap();
+    g.stash_drop(d, 0, &wip.oid).unwrap();
+    assert!(g.stash_drop(d, 0, &wip.oid).is_err());
+    git(d, &["checkout", "--", "."]);
+    git(d, &["clean", "-fdq"]);
+    let other = r.refs().unwrap().stashes[0].clone();
+    g.stash_drop(d, 0, &other.oid).unwrap();
     assert!(r.refs().unwrap().stashes.is_empty());
 
     g.restore_worktree(d, &["a.txt".into()]).unwrap();
@@ -319,4 +328,83 @@ fn recent_messages_are_yours_newest_first() {
         ["Add e", "Fix the build\n\nDetails here", "initial"]
     );
     assert_eq!(r.recent_messages(1).unwrap(), ["Add e"]);
+}
+
+#[test]
+fn staging_lines_after_a_last_line_without_newline() {
+    let dir = repo();
+    let d = dir.path();
+    write(d, "b.txt", "a\nb");
+    git(d, &["add", "b.txt"]);
+    git(d, &["commit", "-qm", "no newline"]);
+    write(d, "b.txt", "a\nb\nc\n");
+    // Line 3 (`c`) alone: `b` gets its newline too, instead of `bc`.
+    let r = Repository::open(d).unwrap();
+    apply(&r, d, "b.txt", LineAction::Stage, &[add(3)]);
+    assert_eq!(staged(d, "b.txt"), "a\nb\nc\n");
+    // Unstaging just `c` keeps the newline change staged.
+    let r = Repository::open(d).unwrap();
+    apply(&r, d, "b.txt", LineAction::Unstage, &[add(3)]);
+    assert_eq!(staged(d, "b.txt"), "a\nb\n");
+    // Only the newline change (`b` again): no `bb`.
+    git(d, &["reset", "-q", "--", "b.txt"]);
+    let r = Repository::open(d).unwrap();
+    apply(&r, d, "b.txt", LineAction::Stage, &[add(2)]);
+    assert_eq!(staged(d, "b.txt"), "a\nb\n");
+}
+
+#[test]
+fn staging_lines_keeps_bytes_that_are_not_utf8() {
+    let dir = repo();
+    let d = dir.path();
+    let mut text = TEN.as_bytes().to_vec();
+    text.extend_from_slice(b"caf\xe9\n");
+    std::fs::write(d.join("a.txt"), &text).unwrap();
+    let r = Repository::open(d).unwrap();
+    apply(&r, d, "a.txt", LineAction::Stage, &[add(21)]);
+    let out = Command::new("git")
+        .current_dir(d)
+        .args(["show", ":a.txt"])
+        .output()
+        .unwrap();
+    assert_eq!(out.stdout, text);
+}
+
+#[test]
+fn staging_lines_in_a_file_with_a_tab_in_its_name() {
+    let dir = repo();
+    let d = dir.path();
+    if std::fs::write(d.join("tab\there.txt"), "x\n").is_err() {
+        return; // Not allowed in names on this system.
+    }
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "tab"]);
+    std::fs::write(d.join("tab\there.txt"), "x\ny\n").unwrap();
+    let r = Repository::open(d).unwrap();
+    apply(&r, d, "tab\there.txt", LineAction::Stage, &[add(2)]);
+    assert_eq!(staged(d, "tab\there.txt"), "x\ny\n");
+}
+
+#[test]
+fn messages_keep_lines_starting_with_a_hash() {
+    let dir = repo();
+    let d = dir.path();
+    write(d, "a.txt", &edit(1, Some("one")));
+    git(d, &["add", "."]);
+    let g = Git::default();
+    g.commit(
+        d,
+        "Fix the login\n\n#123 is the issue\n# and this stays\n",
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        git(d, &["log", "-1", "--format=%B"]).trim_end(),
+        "Fix the login\n\n#123 is the issue\n# and this stays"
+    );
+    g.create_tag(d, "v1", "HEAD", Some("#1 release")).unwrap();
+    assert_eq!(
+        git(d, &["tag", "-l", "--format=%(contents)", "v1"]).trim_end(),
+        "#1 release"
+    );
 }

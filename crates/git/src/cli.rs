@@ -244,6 +244,11 @@ impl Git {
     /// error carries git's message (stderr, or stdout when stderr is empty, as hooks print
     /// there).
     pub fn run(&self, dir: &Path, args: &[&str], stdin: Option<&str>) -> Result<String> {
+        self.run_input(dir, args, stdin.map(str::as_bytes))
+    }
+
+    /// [`Git::run`] with input as bytes (patches keep the file's own encoding).
+    pub fn run_input(&self, dir: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<String> {
         let mut cmd = self.command();
         cmd.current_dir(dir).args(args);
         if stdin.is_some() {
@@ -252,15 +257,18 @@ impl Git {
         let mut child = cmd
             .spawn()
             .map_err(|e| Error::Cli(format!("could not run {}: {e}", self.executable.display())))?;
-        if let Some(input) = stdin {
-            // Dropping the handle closes the pipe so git sees the end of input.
-            child
-                .stdin
-                .take()
-                .expect("piped")
-                .write_all(input.as_bytes())?;
-        }
-        let out = child.wait_with_output()?;
+        // Written on its own thread while the output is read, so neither side waits on a
+        // full pipe. Git may stop reading early (an error, a rejecting hook): its message
+        // then matters, not the broken pipe.
+        let out = std::thread::scope(|scope| {
+            if let (Some(input), Some(mut pipe)) = (stdin, child.stdin.take()) {
+                // Dropping the handle closes the pipe so git sees the end of input.
+                scope.spawn(move || {
+                    let _ = pipe.write_all(input);
+                });
+            }
+            child.wait_with_output()
+        })?;
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         if out.status.success() {
             return Ok(stdout);
@@ -316,7 +324,7 @@ impl Git {
     }
 
     /// Apply a patch to the index (`cached`) or the working copy, possibly in reverse.
-    pub fn apply(&self, dir: &Path, patch: &str, cached: bool, reverse: bool) -> Result<()> {
+    pub fn apply(&self, dir: &Path, patch: &[u8], cached: bool, reverse: bool) -> Result<()> {
         let mut args = vec!["apply", "--recount", "--whitespace=nowarn"];
         if cached {
             args.push("--cached");
@@ -325,12 +333,12 @@ impl Git {
             args.push("--reverse");
         }
         args.push("-");
-        self.run(dir, &args, Some(patch)).map(drop)
+        self.run_input(dir, &args, Some(patch)).map(drop)
     }
 
     /// Commit the index (hooks run as usual). Returns git's summary output.
     pub fn commit(&self, dir: &Path, message: &str, amend: bool) -> Result<String> {
-        let mut args = vec!["commit", "-F", "-", "--cleanup=strip"];
+        let mut args = vec!["commit", "-F", "-", "--cleanup=whitespace"];
         if amend {
             args.push("--amend");
         }
@@ -357,15 +365,30 @@ impl Git {
         self.run(dir, &args, None).map(drop)
     }
 
-    /// Apply a stash, removing it afterwards with `pop`.
-    pub fn stash_apply(&self, dir: &Path, index: usize, pop: bool) -> Result<()> {
-        let r = format!("stash@{{{index}}}");
+    /// `stash@{n}` for the stash with commit `oid`, wherever it is in the list now (other
+    /// stashes may have been pushed or dropped since `index` was read).
+    fn stash_ref(&self, dir: &Path, index: usize, oid: &str) -> Result<String> {
+        let list = self.run(dir, &["log", "-g", "--format=%H", "refs/stash", "--"], None)?;
+        list.lines()
+            .position(|l| l.trim() == oid)
+            .map(|n| format!("stash@{{{n}}}"))
+            .ok_or_else(|| {
+                Error::Cli(format!(
+                    "That stash (stash@{{{index}}}) isn't there any more: it was applied or dropped elsewhere."
+                ))
+            })
+    }
+
+    /// Apply the stash with commit `oid` (listed at `index`), removing it afterwards with
+    /// `pop`.
+    pub fn stash_apply(&self, dir: &Path, index: usize, oid: &str, pop: bool) -> Result<()> {
+        let r = self.stash_ref(dir, index, oid)?;
         self.run(dir, &["stash", if pop { "pop" } else { "apply" }, &r], None)
             .map(drop)
     }
 
-    pub fn stash_drop(&self, dir: &Path, index: usize) -> Result<()> {
-        let r = format!("stash@{{{index}}}");
+    pub fn stash_drop(&self, dir: &Path, index: usize, oid: &str) -> Result<()> {
+        let r = self.stash_ref(dir, index, oid)?;
         self.run(dir, &["stash", "drop", &r], None).map(drop)
     }
 

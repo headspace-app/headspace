@@ -54,34 +54,37 @@
   {#if current}
     <h2 id="rebase-title">Interactive Rebase of “{current.plan.branch}”</h2>
     <p class="intro">
-      Newest commit at the top. Drag to reorder; Squash and Fixup meld a commit into the one below it. Starting from
+      Newest commit at the top. Drag the handles (or use the arrows) to reorder; Squash and Fixup meld a commit into the one below it. Starting from
       {current.plan.onto ? shortSha(current.plan.onto) : 'the first commit'}.
     </p>
     <ol class="rows">
       {#each rows as row, i (row.commit.oid)}
-        <li
-          class="row {row.action}"
-          class:dragging={dragging === i}
-          class:over={over === i && dragging !== null && dragging !== i}
-          draggable="true"
-          ondragstart={(e) => {
-            dragging = i;
-            e.dataTransfer?.setData('text/plain', String(i));
-          }}
-          ondragover={(e) => {
-            e.preventDefault();
-            over = i;
-          }}
-          ondragleave={() => over === i && (over = null)}
-          ondrop={(e) => {
-            e.preventDefault();
-            if (dragging !== null) move(dragging, i);
-            dragging = over = null;
-          }}
-          ondragend={() => (dragging = over = null)}
-        >
+        <!-- Dragged by the grip with pointer events: HTML drag and drop doesn't reach the page
+             on Windows (the window takes it for file drops), and a draggable row would steal
+             text selection in the reword box. -->
+        <li class="row {row.action}" class:dragging={dragging === i} class:over={over === i && dragging !== null && dragging !== i} data-rebase-row={i}>
           <div class="line">
-            <span class="grip" aria-hidden="true"><GripVertical size={14} /></span>
+            <span
+              class="grip"
+              aria-hidden="true"
+              onpointerdown={(e) => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                dragging = i;
+                over = i;
+              }}
+              onpointermove={(e) => {
+                if (dragging === null) return;
+                const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-rebase-row]');
+                if (el) over = Number(el.getAttribute('data-rebase-row'));
+              }}
+              onpointerup={() => {
+                if (dragging !== null && over !== null && over !== dragging) move(dragging, over);
+                dragging = over = null;
+              }}
+              onpointercancel={() => (dragging = over = null)}><GripVertical size={14} /></span
+            >
             <select value={row.action} onchange={(e) => setAction(i, e.currentTarget.value as RebaseAction)} aria-label="Action for {row.commit.summary}">
               {#each ACTIONS as a (a.value)}<option value={a.value} title={a.hint}>{a.label}</option>{/each}
             </select>
@@ -178,6 +181,7 @@
     display: flex;
     color: var(--fg-faint);
     cursor: grab;
+    touch-action: none;
   }
   select {
     width: 90px;

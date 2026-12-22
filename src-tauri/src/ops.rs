@@ -29,9 +29,10 @@ pub async fn repo_fetch_quietly(
     id: u32,
 ) -> CmdResult {
     let (dir, _, git) = context(&repos, &config, id)?;
+    let scope = scope_of(&repos, id, false)?;
     let askpass = askpass.inner().clone();
     blocking(move || {
-        let prompts = askpass::Session::start_quiet(askpass)?;
+        let prompts = askpass::Session::start(askpass, scope)?;
         let git = git.with_env(prompts.env());
         git.fetch(
             &dir,
@@ -48,6 +49,16 @@ pub async fn repo_fetch_quietly(
     .await
 }
 
+/// Who may answer an operation's credential prompts: the accounts of the servers the
+/// repository's remotes and submodules are on.
+fn scope_of(repos: &Repos, id: u32, interactive: bool) -> CmdResult<askpass::Scope> {
+    let urls = repos.get(id)?.repo.lock().connection_urls();
+    Ok(askpass::Scope::for_urls(
+        interactive,
+        urls.iter().map(String::as_str),
+    ))
+}
+
 /// Run a network operation: credential prompts go to the UI, progress lines to `progress`,
 /// and the running git is kept on the session so `repo_cancel` can stop it.
 pub(crate) async fn network<T: Send + 'static>(
@@ -59,10 +70,11 @@ pub(crate) async fn network<T: Send + 'static>(
     f: impl FnOnce(&Git, &Path, Progress) -> headspace_git::Result<T> + Send + 'static,
 ) -> CmdResult<T> {
     let (dir, _, git) = context(repos, config, id)?;
+    let scope = scope_of(repos, id, true)?;
     let session = repos.get(id)?;
     let askpass = askpass.clone();
     blocking(move || {
-        let prompts = askpass::Session::start(askpass)?;
+        let prompts = askpass::Session::start(askpass, scope)?;
         let git = git.with_env(prompts.env());
         let mut line = |l: &str| {
             let _ = progress.send(l.to_owned());
@@ -446,19 +458,7 @@ pub async fn repo_keep_both(
     id: u32,
     path: String,
 ) -> CmdResult<String> {
-    let s = repos.get(id)?;
-    let (p, s2) = (path.clone(), s.clone());
-    let theirs = blocking(move || Ok(s2.repo.lock().conflict_bytes(&p, false)?))
-        .await?
-        .ok_or_else(|| {
-            CommandError::Other(format!(
-                "Their side deleted {path}: there's only one version to keep."
-            ))
-        })?;
-    local(&repos, &config, id, move |g, d| {
-        g.keep_both(d, &path, &theirs)
-    })
-    .await
+    local(&repos, &config, id, move |g, d| g.keep_both(d, &path)).await
 }
 
 /// Resolve a conflicted file with the contents of a file the user picked.
