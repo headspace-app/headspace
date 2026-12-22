@@ -1,8 +1,11 @@
 <script lang="ts">
   // The title bar: repository tabs to the right of the traffic lights (macOS), or between the
   // app menu button and the window buttons (Windows and Linux); `+` opens a Repository
-  // Manager tab. Empty space drags the window, and double-clicking it maximizes.
-  import { Database, GitBranch, LayoutGrid, Menu, Plus, X } from '@lucide/svelte';
+  // Manager tab. Empty space drags the window, and double-clicking it maximizes. The
+  // workspace button on the right switches between sets of tabs.
+  import { ChevronDown, Database, GitBranch, Layers, LayoutGrid, Menu, Plus, X } from '@lucide/svelte';
+  import { workspaceMenu } from '../manager/workspaces';
+  import { workspace } from '../workspace.svelte';
   import { withShortcut } from '../accelerator';
   import { acceleratorOf } from '../commands';
   import { isMac } from '../platform';
@@ -84,6 +87,16 @@
       }}><Plus size={15} /></button
     >
   </div>
+  <button
+    class="workspace"
+    title="Workspace: {workspace.currentName}"
+    aria-label="Workspace: {workspace.currentName}"
+    disabled={workspace.switching}
+    onclick={(e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      workspaceMenu({ x: r.left, y: r.bottom });
+    }}><Layers size={13} strokeWidth={1.8} /><span>{workspace.currentName}</span><ChevronDown size={11} /></button
+  >
   {#if !isMac}<WindowControls />{/if}
 </nav>
 
@@ -111,6 +124,32 @@
     background: none;
     border: none;
     border-radius: 0;
+  }
+  .workspace {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 180px;
+    margin: 6px 8px 6px 4px;
+    padding: 0 8px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--fg-muted);
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+  }
+  .workspace span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .workspace:hover:not(:disabled) {
+    color: var(--fg);
+    background: var(--bg-hover);
+    border-color: var(--border);
   }
   .app-menu:hover {
     color: var(--fg);

@@ -30,6 +30,62 @@ export async function addRepository(folder: number | null = null) {
   }
 }
 
+/**
+ * Folders dropped from the file manager: repositories are added (into `folder`); a folder
+ * that isn't one is scanned for repositories, added in a new folder named after it.
+ */
+export async function addDropped(paths: string[], folder: number | null) {
+  const repos: string[] = [];
+  const notes: string[] = [];
+  for (const p of paths) {
+    const s = await ipc.repoSummary(p).catch(() => null);
+    if (s) {
+      repos.push(s.path);
+      continue;
+    }
+    const found = await ipc.reposScan(p).catch(() => [] as string[]);
+    if (!found.length) {
+      notes.push(baseName(p));
+      continue;
+    }
+    const { library, id } = addFolder(workspace.library, baseName(p), folder);
+    workspace.setLibrary(addRepos(library, found, id));
+  }
+  if (repos.length) {
+    workspace.setLibrary(addRepos(workspace.library, repos, folder));
+    workspace.selected = repos[repos.length - 1];
+  }
+  if (notes.length) workspace.message = `No Git repositories in ${notes.join(', ')}.`;
+}
+
+/** A repository's own name and email for commits (its local git config). */
+export async function editIdentity(path: string) {
+  let id: Awaited<ReturnType<typeof ipc.repoIdentity>>;
+  try {
+    id = await ipc.repoIdentity(path);
+  } catch (e) {
+    workspace.message = String(e);
+    return;
+  }
+  const global = id.global.name || id.global.email ? `${id.global.name || '(no name)'} <${id.global.email || 'no email'}>` : 'none set';
+  const v = await form({
+    title: 'Name and Email',
+    message: `Commits in ${baseName(path)} use these. Leave them empty to use the global ones (${global}), set in Preferences → Git.`,
+    ok: 'Save',
+    fields: [
+      { kind: 'text', key: 'name', label: 'Name', value: id.name, placeholder: id.global.name || 'Your Name' },
+      { kind: 'text', key: 'email', label: 'Email', value: id.email, placeholder: id.global.email || 'you@example.com' },
+    ],
+    validate: (x) => (String(x.email ?? '').trim() && !String(x.email).includes('@') ? 'That doesn’t look like an email address.' : null),
+  });
+  if (!v) return;
+  try {
+    await ipc.repoSetIdentity(path, String(v.name ?? ''), String(v.email ?? ''));
+  } catch (e) {
+    workspace.message = `Could not save the name and email: ${e}`;
+  }
+}
+
 /** Find the repositories in a folder and add them, in a new folder named after it. */
 export async function scanFolder(parent: number | null = null) {
   const dir = await open({ directory: true, multiple: false, title: 'Scan Folder for Repositories' });
@@ -119,6 +175,7 @@ export function repoMenu(path: string, inLibrary: boolean) {
       : [{ label: 'Add to Repositories', action: () => workspace.setLibrary(addRepos(workspace.library, [path], null)) }]),
     ...(!inLibrary ? [{ label: 'Remove from Recent', action: () => void workspace.removeRecent(path) }] : []),
     'separator',
+    { label: 'Name and Email…', action: () => void editIdentity(path) },
     { label: 'Copy Path', action: () => void writeText(path) },
   ]);
 }

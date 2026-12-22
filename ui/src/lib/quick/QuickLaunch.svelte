@@ -1,8 +1,8 @@
 <script lang="ts">
   // Quick Launch (⌘P / Ctrl+P): one field to find and run anything: commands, repositories,
-  // and in an open repository its branches, tags, files and commits (subject, author or
+  // workspaces, and in an open repository its branches, tags, files and commits (subject, author or
   // SHA). Arrow keys move, Enter runs, Escape closes.
-  import { File, GitBranch, GitCommitHorizontal, Command as CommandIcon, FolderGit2, Tag } from '@lucide/svelte';
+  import { File, GitBranch, GitCommitHorizontal, Command as CommandIcon, FolderGit2, Layers, Tag } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import { displayAccelerator } from '../accelerator';
   import { acceleratorOf, COMMANDS } from '../commands';
@@ -29,8 +29,8 @@
     run: () => void;
   }
 
-  const LIMITS: Record<string, number> = { Commands: 8, Repositories: 6, Branches: 8, Tags: 5, Files: 10, Commits: 8 };
-  const ORDER = ['Commands', 'Repositories', 'Branches', 'Tags', 'Files', 'Commits'];
+  const LIMITS: Record<string, number> = { Commands: 8, Repositories: 6, Workspaces: 5, Branches: 8, Tags: 5, Files: 10, Commits: 8 };
+  const ORDER = ['Commands', 'Repositories', 'Workspaces', 'Branches', 'Tags', 'Files', 'Commits'];
 
   let dialog: HTMLDialogElement;
   let input = $state<HTMLInputElement>();
@@ -119,6 +119,12 @@
     for (const p of paths) {
       const isOpen = tabs.repos.some((r) => r.info.path === p);
       out.push({ key: `repo:${p}`, group: 'Repositories', icon: FolderGit2, label: baseName(p), detail: p, hint: isOpen ? 'open' : undefined, text: baseName(p), run: () => void workspace.openRepository(p) });
+    }
+    if (workspace.workspaces.length > 1) {
+      for (const w of workspace.workspaces) {
+        const here = w.id === workspace.current;
+        out.push({ key: `ws:${w.id}`, group: 'Workspaces', icon: Layers, label: w.name, hint: here ? 'current' : 'switch', run: () => void workspace.switchWorkspace(w.id) });
+      }
     }
     const r = repo;
     if (r?.refs) {

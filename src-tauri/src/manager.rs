@@ -1,6 +1,7 @@
 //! The Repository Manager: a repository's summary (with its README as HTML) and statistics
-//! without opening it in a tab, finding repositories in a folder, and the global git
-//! identity shown in Preferences.
+//! without opening it in a tab, finding repositories in a folder, the status badges of the
+//! repository list, and git identities (the global one in Preferences, and a repository's
+//! own).
 
 use std::path::PathBuf;
 
@@ -191,6 +192,123 @@ pub async fn git_set_identity(
     .await
 }
 
+/// A repository's own `user.name` and `user.email` (its local config; empty when unset), and
+/// the global ones it otherwise uses.
+#[derive(Serialize)]
+pub struct RepoIdentity {
+    pub name: String,
+    pub email: String,
+    pub global: Identity,
+}
+
+#[tauri::command]
+pub async fn repo_identity(config: State<'_, AppConfig>, path: String) -> CmdResult<RepoIdentity> {
+    let (g, tmp) = git(&config);
+    blocking(move || {
+        let dir = PathBuf::from(&path);
+        let get = |scope: &str, key: &str, at: &std::path::Path| {
+            g.run(at, &["config", scope, "--get", key], None)
+                .map(|v| v.trim().to_owned())
+                .unwrap_or_default()
+        };
+        Ok(RepoIdentity {
+            name: get("--local", "user.name", &dir),
+            email: get("--local", "user.email", &dir),
+            global: Identity {
+                name: get("--global", "user.name", &tmp),
+                email: get("--global", "user.email", &tmp),
+            },
+        })
+    })
+    .await
+}
+
+/// Set (or, when empty, remove) a repository's own `user.name` and `user.email`.
+#[tauri::command]
+pub async fn repo_set_identity(
+    config: State<'_, AppConfig>,
+    path: String,
+    name: String,
+    email: String,
+) -> CmdResult {
+    let (g, _) = git(&config);
+    blocking(move || {
+        let dir = PathBuf::from(&path);
+        for (key, value) in [("user.name", name.trim()), ("user.email", email.trim())] {
+            if value.is_empty() {
+                let _ = g.run(&dir, &["config", "--local", "--unset", key], None);
+            } else {
+                g.run(&dir, &["config", "--local", key, value], None)?;
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// A repository's state for the badges in the repository list.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoBadge {
+    pub path: String,
+    /// The folder is gone or no longer a repository.
+    pub missing: bool,
+    pub branch: Option<String>,
+    pub detached: bool,
+    pub ahead: usize,
+    pub behind: usize,
+    /// Changed files in the working copy and index.
+    pub changes: usize,
+    /// A merge, rebase or the like is in progress.
+    pub busy: bool,
+}
+
+fn badge(path: String) -> RepoBadge {
+    let mut b = RepoBadge {
+        path,
+        missing: true,
+        branch: None,
+        detached: false,
+        ahead: 0,
+        behind: 0,
+        changes: 0,
+        busy: false,
+    };
+    let Ok(repo) = Repository::open(std::path::Path::new(&b.path)) else {
+        return b;
+    };
+    let Ok(info) = repo.info() else { return b };
+    b.missing = false;
+    b.branch = info.head.branch;
+    b.detached = info.head.detached;
+    b.ahead = info.head.ahead;
+    b.behind = info.head.behind;
+    b.busy = info.state != "clean";
+    b.changes = repo.change_count().unwrap_or(0);
+    b
+}
+
+/// Badges for the repositories in the list (several read at a time).
+#[tauri::command]
+pub async fn repos_status(paths: Vec<String>) -> CmdResult<Vec<RepoBadge>> {
+    blocking(move || {
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+        let chunk = paths.len().div_ceil(threads).max(1);
+        let out = std::thread::scope(|s| {
+            let handles: Vec<_> = paths
+                .chunks(chunk)
+                .map(|c| s.spawn(move || c.iter().cloned().map(badge).collect::<Vec<_>>()))
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().unwrap_or_default())
+                .collect()
+        });
+        Ok(out)
+    })
+    .await
+}
+
 /// Create a repository (`git init`) in `path`, making the folder if needed.
 #[tauri::command]
 pub async fn repo_init(config: State<'_, AppConfig>, path: String) -> CmdResult {
@@ -209,4 +327,39 @@ pub async fn repo_init(config: State<'_, AppConfig>, path: String) -> CmdResult 
         Ok(())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::badge;
+    use std::process::Command;
+
+    #[test]
+    fn badges_show_changes_and_missing_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let git = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .args(args)
+                    .current_dir(d)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            );
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(d.join("a.txt"), "a\n").unwrap();
+        std::fs::write(d.join("b.txt"), "b\n").unwrap();
+        let b = badge(d.to_string_lossy().into_owned());
+        assert!(!b.missing);
+        assert_eq!(
+            (b.branch.as_deref(), b.changes, b.ahead, b.busy),
+            (Some("main"), 2, 0, false)
+        );
+
+        let gone = badge(d.join("nope").to_string_lossy().into_owned());
+        assert!(gone.missing);
+    }
 }

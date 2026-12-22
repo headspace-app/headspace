@@ -1,7 +1,7 @@
 // Menu and shortcut commands → actions. On macOS they come from the native menu bar
 // (src-tauri/src/menu.rs emits `menu` events with these ids); on Windows and Linux the same
 // list fills the title bar's menu button and its shortcuts are matched in the UI.
-import { matchesAccelerator } from './accelerator';
+import { matchesAccelerator, validAccelerator } from './accelerator';
 import { settings } from './settings.svelte';
 
 /** Command id → accelerator, '' for none: the user's changes to the defaults. */
@@ -58,6 +58,7 @@ export const MENUS: CommandGroup[] = [
       { id: 'new-pull-request', label: 'Create Pull Request…' },
       null,
       { id: 'open-terminal', label: 'Open in Terminal', accelerator: 'CmdOrCtrl+Alt+T' },
+      { id: 'repo-identity', label: 'Name and Email…' },
     ],
   },
 ];
@@ -97,6 +98,24 @@ export function setShortcut(shortcuts: Shortcuts, id: string, accel: string | un
   // A command whose shortcut was taken but is back to its default doesn't need an entry.
   for (const c of COMMANDS) if (next[c.id] === (c.accelerator ?? '') && c.id !== id) delete next[c.id];
   return next;
+}
+
+/**
+ * Shortcuts read from a file, as the user's changes: unknown commands and keys that aren't
+ * valid shortcuts are left out (and counted), and two commands with the same keys keep the
+ * later one.
+ */
+export function importShortcuts(raw: Record<string, unknown>): { shortcuts: Shortcuts; skipped: number } {
+  let next: Shortcuts = {};
+  let skipped = 0;
+  for (const [id, accel] of Object.entries(raw)) {
+    if (!COMMANDS.some((c) => c.id === id) || typeof accel !== 'string' || (accel !== '' && !validAccelerator(accel))) {
+      skipped++;
+      continue;
+    }
+    next = setShortcut(next, id, accel);
+  }
+  return { shortcuts: next, skipped };
 }
 
 /** Run the handler for `id`; returns false for ids that have no action yet. */

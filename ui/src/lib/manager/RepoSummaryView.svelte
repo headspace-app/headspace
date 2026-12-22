@@ -1,6 +1,6 @@
 <script lang="ts">
   // A repository in the Repository Manager: name, path and Open; facts (branch, changed
-  // files, size, commits, first and last commit); remotes with links; and two tabs: Summary
+  // files, size, commits, first and last commit, who commits); remotes with links; and two tabs: Summary
   // (the README) and Statistics (commits per month, files by type).
   import { ExternalLink, FolderOpen } from '@lucide/svelte';
   import { fileSize, relativeTime, shortDate } from '../format';
@@ -8,7 +8,7 @@
   import type { RepoSummary, Statistics } from '../ipc';
   import Markdown from '../ui/Markdown.svelte';
   import { workspace } from '../workspace.svelte';
-  import { baseName } from './actions';
+  import { baseName, editIdentity } from './actions';
 
   let { path }: { path: string } = $props();
 
@@ -17,6 +17,24 @@
   let error = $state<string | null>(null);
   let statsError = $state<string | null>(null);
   let tab = $state<'summary' | 'statistics'>('summary');
+  /** Who commits here: the repository's own name and email, or the global ones. */
+  let identity = $state<{ text: string; own: boolean } | null>(null);
+
+  async function loadIdentity(p: string) {
+    const id = await ipc.repoIdentity(p).catch(() => null);
+    if (p !== path) return;
+    if (!id) identity = null;
+    else {
+      const own = !!(id.name || id.email);
+      const name = id.name || id.global.name;
+      const email = id.email || id.global.email;
+      identity = { own, text: name || email ? `${name || '(no name)'} <${email || 'no email'}>` : 'Not set' };
+    }
+  }
+
+  $effect(() => {
+    void loadIdentity(path);
+  });
 
   $effect(() => {
     const p = path;
@@ -75,6 +93,13 @@
       <div><dt>Repository size</dt><dd>{fileSize(summary.size)}</dd></div>
       <div><dt>Commits</dt><dd>{summary.commits.toLocaleString()}</dd></div>
       <div><dt>Initial commit</dt><dd>{summary.firstCommit ? shortDate(summary.firstCommit) : '—'}</dd></div>
+      <div class="wide">
+        <dt>Commits as</dt>
+        <dd class="identity">
+          <span title={identity?.own ? 'Set for this repository' : 'The global name and email'}>{identity?.text ?? '—'}{#if identity && !identity.own}<span class="muted"> (global)</span>{/if}</span>
+          <button class="link" onclick={async () => (await editIdentity(path), void loadIdentity(path))}>Change…</button>
+        </dd>
+      </div>
       <div><dt>Last commit</dt><dd title={summary.lastCommit ? shortDate(summary.lastCommit) : ''}>{summary.lastCommit ? relativeTime(summary.lastCommit) : '—'}</dd></div>
     </dl>
 
@@ -202,6 +227,25 @@
   }
   dt {
     font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+  .facts .wide {
+    grid-column: span 2;
+  }
+  .identity {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .identity > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .identity .muted {
+    font-weight: 400;
     color: var(--fg-muted);
   }
   dd {

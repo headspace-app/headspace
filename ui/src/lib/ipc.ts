@@ -24,7 +24,27 @@ export interface AppState {
   open_tabs: string[];
   active_tab: number | null;
   library: Library;
+  /** Named sets of tabs; the current one's tabs are `open_tabs`. */
+  workspaces: WorkspaceEntry[];
+  /** The current workspace's id. */
+  workspace: number;
 }
+
+export interface WorkspaceEntry {
+  id: number;
+  name: string;
+  /** Its tabs while it isn't the current one. */
+  open_tabs: string[];
+  active_tab: number | null;
+}
+
+export const workspaceCreate = (name: string) => invoke<AppState>('workspace_create', { name });
+export const workspaceRename = (id: number, name: string) => invoke<AppState>('workspace_rename', { id, name });
+/** Switch, keeping the tabs open now for the workspace being left. */
+export const workspaceSwitch = (id: number, openTabs: string[], activeTab: number | null) =>
+  invoke<AppState>('workspace_switch', { id, openTabs, activeTab });
+export const workspaceDelete = (id: number, openTabs: string[], activeTab: number | null) =>
+  invoke<AppState>('workspace_delete', { id, openTabs, activeTab });
 
 /** The Repository Manager's repositories in user folders (state.json, snake_case). */
 export interface Library {
@@ -809,6 +829,28 @@ export const reposScan = (dir: string) => invoke<string[]>('repos_scan', { dir }
 export const repoInit = (path: string) => invoke<void>('repo_init', { path });
 export const gitIdentity = () => invoke<Identity>('git_identity');
 export const gitSetIdentity = (name: string, email: string) => invoke<void>('git_set_identity', { name, email });
+/** A repository's own name and email (empty: it uses the global ones, also given). */
+export const repoIdentity = (path: string) => invoke<Identity & { global: Identity }>('repo_identity', { path });
+export const repoSetIdentity = (path: string, name: string, email: string) => invoke<void>('repo_set_identity', { path, name, email });
+
+/** A repository's state for the badges in the Repository Manager's list. */
+export interface RepoBadge {
+  path: string;
+  /** The folder is gone or no longer a repository. */
+  missing: boolean;
+  branch: string | null;
+  detached: boolean;
+  ahead: number;
+  behind: number;
+  changes: number;
+  /** A merge, rebase or the like is in progress. */
+  busy: boolean;
+}
+export const reposStatus = (paths: string[]) => invoke<RepoBadge[]>('repos_status', { paths });
+
+/** Shortcut changes to and from a file. */
+export const shortcutsExport = (path: string, shortcuts: Record<string, string>) => invoke<void>('shortcuts_export', { path, shortcuts });
+export const shortcutsImport = (path: string) => invoke<Record<string, string>>('shortcuts_import', { path });
 /** Markdown as HTML that is safe to insert (raw HTML dropped, only web links). */
 export const markdownRender = (text: string, base: string | null) => invoke<string>('markdown_render', { text, base });
 export const repoFetchQuietly = (id: RepoId) => invoke<void>('repo_fetch_quietly', { id });

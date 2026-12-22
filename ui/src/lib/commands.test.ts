@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import menuRs from '../../../src-tauri/src/menu.rs?raw';
-import { acceleratorOf, COMMANDS, commandForKey, runCommand, setShortcut, shortcutConflict } from './commands';
+import { acceleratorOf, COMMANDS, commandForKey, importShortcuts, runCommand, setShortcut, shortcutConflict } from './commands';
 
 describe('runCommand', () => {
   it('runs the matching handler', () => {
@@ -52,5 +52,19 @@ describe('custom shortcuts', () => {
     expect(acceleratorOf('push', s)).toBeUndefined();
     // Giving push its shortcut back leaves sync with none, which is its default: no entries.
     expect(setShortcut(s, 'push', 'CmdOrCtrl+Shift+P')).toEqual({});
+  });
+});
+
+describe('importShortcuts', () => {
+  it('keeps known commands with valid keys', () => {
+    const r = importShortcuts({ fetch: 'CmdOrCtrl+Alt+F', push: '', nope: 'CmdOrCtrl+J', pull: 'Shift+L', sync: 42, stash: 'CmdOrCtrl+Hyper+S' });
+    expect(r.shortcuts).toEqual({ fetch: 'CmdOrCtrl+Alt+F', push: '' });
+    expect(r.skipped).toBe(4);
+  });
+
+  it('gives a shortcut taken twice to the later command', () => {
+    const r = importShortcuts({ fetch: 'CmdOrCtrl+J', pull: 'CmdOrCtrl+J' });
+    expect(acceleratorOf('pull', r.shortcuts)).toBe('CmdOrCtrl+J');
+    expect(acceleratorOf('fetch', r.shortcuts)).toBeUndefined();
   });
 });

@@ -94,3 +94,53 @@ pub fn menu_shortcuts(app: tauri::AppHandle, enabled: bool) -> CmdResult<()> {
     let _ = (app, enabled);
     Ok(())
 }
+
+/// A shortcuts file: `{"headspaceShortcuts": 1, "shortcuts": {command id: accelerator}}`,
+/// holding the changes from the default shortcuts ('' for none).
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ShortcutsFile {
+    headspace_shortcuts: u32,
+    shortcuts: std::collections::BTreeMap<String, String>,
+}
+
+/// Write the shortcut changes to a file, for another computer.
+#[tauri::command]
+pub async fn shortcuts_export(
+    path: String,
+    shortcuts: std::collections::BTreeMap<String, String>,
+) -> CmdResult {
+    crate::commands::blocking(move || {
+        let text = serde_json::to_string_pretty(&ShortcutsFile {
+            headspace_shortcuts: 1,
+            shortcuts,
+        })
+        .map_err(|e| CommandError::Other(e.to_string()))?;
+        std::fs::write(&path, text + "\n")
+            .map_err(|e| CommandError::Other(format!("Could not write {path}: {e}")))
+    })
+    .await
+}
+
+/// Read a file written by `shortcuts_export`. The caller checks the command ids and keys.
+#[tauri::command]
+pub async fn shortcuts_import(
+    path: String,
+) -> CmdResult<std::collections::BTreeMap<String, String>> {
+    crate::commands::blocking(move || {
+        let meta = std::fs::metadata(&path)
+            .map_err(|e| CommandError::Other(format!("Could not read {path}: {e}")))?;
+        if meta.len() > 1 << 20 {
+            return Err(CommandError::Other(format!(
+                "{path} is too big to be a shortcuts file."
+            )));
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| CommandError::Other(format!("Could not read {path}: {e}")))?;
+        let file: ShortcutsFile = serde_json::from_str(&text).map_err(|_| {
+            CommandError::Other(format!("{path} is not a Headspace shortcuts file."))
+        })?;
+        Ok(file.shortcuts)
+    })
+    .await
+}

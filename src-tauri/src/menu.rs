@@ -35,6 +35,7 @@ const REPOSITORY_ITEMS: &[(&str, &str, Option<&str>)] = &[
     ("git-flow", "Git Flow…", None),
     ("new-pull-request", "Create Pull Request…", None),
     ("open-terminal", "Open in Terminal", Some("CmdOrCtrl+Alt+T")),
+    ("repo-identity", "Name and Email…", None),
 ];
 
 /// The accelerator for a command: the user's (empty: none), else the default.
@@ -112,7 +113,7 @@ pub fn build_with<R: Runtime>(app: &AppHandle<R>, shortcuts: bool) -> tauri::Res
     let mut repository = SubmenuBuilder::new(app, "Repository");
     for (n, i) in REPOSITORY_ITEMS.iter().enumerate() {
         // Network actions, then branch, stash and git flow, then pull requests, then the
-        // terminal.
+        // terminal and the repository's name and email.
         if n == 4 || n == 7 || n == 8 {
             repository = repository.separator();
         }

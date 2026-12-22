@@ -29,6 +29,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - The eye button over Unstaged Files hides or shows untracked files (Stage All and Discard All follow what is shown).
 - Image diffs can also be compared with a swipe divider or as an onion skin, besides side by side.
 
+### Repository Manager and Preferences
+
+- Workspaces: named sets of open tabs. The workspace button at the right of the tab bar (or Quick Launch) switches between them, creates, renames and deletes them. The repository list is shared.
+- Drag repositories and folders in the repository list onto folders, or onto the Repositories heading for the top level; drag a recent repository there to add it. Folders dropped from Finder or File Explorer are added (a folder holding several repositories is scanned).
+- Repositories in the list show commits to push and pull and their number of changed files; the tooltip names the branch. Moved or deleted repositories are crossed out.
+- A name and email for one repository's commits: Repository → Name and Email…, the repository's menu in the Repository Manager, or its summary.
+- Export your shortcut changes to a file and import them on another computer (Preferences → Shortcuts).
+
 ### Pull requests
 
 - GitLab (gitlab.com and your own server) and Bitbucket Cloud: sign in with a token in Settings → Accounts (Bitbucket also wants your Atlassian account's email). Their merge requests and pull requests show in the Pull Requests view with everything below, and pushing and fetching over HTTPS use the account. GitLab can't request changes through its API, and Bitbucket can't reopen a declined pull request.

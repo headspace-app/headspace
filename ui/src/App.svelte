@@ -10,7 +10,7 @@
   import Sidebar from './lib/layout/Sidebar.svelte';
   import TabBar from './lib/layout/TabBar.svelte';
   import Toolbar from './lib/layout/Toolbar.svelte';
-  import { chooseAndOpen } from './lib/manager/actions';
+  import { chooseAndOpen, editIdentity } from './lib/manager/actions';
   import StashDialog from './lib/changes/StashDialog.svelte';
   import CredentialDialog from './lib/remote/CredentialDialog.svelte';
   import * as actions from './lib/repo/actions';
@@ -75,6 +75,7 @@
     'git-flow': () => withRepo((r) => flowMenu(r)),
     'new-pull-request': () => withRepo((r) => createPullRequest(r)),
     'open-terminal': () => withRepo(actions.openTerminal),
+    'repo-identity': () => withRepo((r) => editIdentity(r.info.path)),
   };
 
   function withRepo(f: (r: NonNullable<typeof repo>) => unknown) {

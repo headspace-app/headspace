@@ -124,3 +124,22 @@ export function acceleratorFromEvent(e: Keys, mac = isMac): string | null {
   if (!real && !/^F\d+$/.test(key)) return null;
   return [...mods, key].join('+');
 }
+
+const MODIFIERS = new Set(['cmdorctrl', 'commandorcontrol', 'cmd', 'command', 'super', 'meta', 'ctrl', 'control', 'alt', 'option', 'shift']);
+const KEYS = new Set(Object.values(CODE_KEYS));
+
+/**
+ * Whether `accel` is a shortcut Headspace can record and match: known modifiers, then one
+ * key (a letter, digit, F-key, or one of the keys above), with a modifier other than Shift
+ * unless it is an F-key. For checking imported shortcuts.
+ */
+export function validAccelerator(accel: string): boolean {
+  if (!accel || accel.length > 64) return false;
+  const parts = accel.split('+');
+  const key = parts.pop()!;
+  const mods = parts.map((m) => m.toLowerCase());
+  if (!mods.every((m) => MODIFIERS.has(m)) || new Set(mods).size !== mods.length) return false;
+  const fkey = /^F([1-9]|1[0-9]|2[0-4])$/.test(key);
+  if (!(/^[A-Z0-9]$/.test(key) || fkey || KEYS.has(key))) return false;
+  return fkey || mods.some((m) => m !== 'shift');
+}

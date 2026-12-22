@@ -5,11 +5,12 @@
   // settings.toml, diff options with the diff views.
   import { RotateCcw } from '@lucide/svelte';
   import { emitTo } from '@tauri-apps/api/event';
+  import { open, save } from '@tauri-apps/plugin-dialog';
   import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { onMount } from 'svelte';
   import AccountsSection from '../accounts/AccountsSection.svelte';
   import { acceleratorFromEvent, displayAccelerator, withShortcut } from '../accelerator';
-  import { acceleratorOf, MENUS, setShortcut, shortcutConflict, type Command } from '../commands';
+  import { acceleratorOf, importShortcuts, MENUS, setShortcut, shortcutConflict, type Command } from '../commands';
   import { CONTEXT_STEPS, diffPrefs, saveDiffPrefs, type DiffPrefs } from '../diff/prefs.svelte';
   import * as ipc from '../ipc';
   import { DEFAULT_TERMINAL, isMac, platform, TERMINALS } from '../platform';
@@ -113,6 +114,33 @@
   }
 
   const shortcuts = $derived(settings.current.shortcuts ?? {});
+
+  // ---- Shortcut files: the changes from the defaults, to take to another computer.
+  async function exportShortcuts() {
+    recordNote = null;
+    const path = await save({ title: 'Export Shortcuts', defaultPath: 'headspace-shortcuts.json', filters: [{ name: 'Shortcuts', extensions: ['json'] }] });
+    if (!path) return;
+    try {
+      await ipc.shortcutsExport(path, shortcuts);
+      recordNote = `Exported ${Object.keys(shortcuts).length} changed ${Object.keys(shortcuts).length === 1 ? 'shortcut' : 'shortcuts'}.`;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function importFile() {
+    recordNote = null;
+    const path = await open({ title: 'Import Shortcuts', multiple: false, directory: false, filters: [{ name: 'Shortcuts', extensions: ['json'] }] });
+    if (typeof path !== 'string') return;
+    try {
+      const { shortcuts: next, skipped } = importShortcuts(await ipc.shortcutsImport(path));
+      await update((s) => (s.shortcuts = next));
+      const n = Object.keys(next).length;
+      recordNote = `Imported ${n} ${n === 1 ? 'shortcut' : 'shortcuts'}; the others are the defaults.${skipped ? ` ${skipped} ${skipped === 1 ? 'entry was' : 'entries were'} left out (unknown commands or keys).` : ''}`;
+    } catch (e) {
+      error = String(e);
+    }
+  }
   const groups = MENUS.map((g) => ({ label: g.label, items: g.items.filter((c): c is Command => c !== null) }));
 
   function record(e: KeyboardEvent, id: string) {
@@ -221,7 +249,7 @@
       </label>
     {:else}
       <h3>Shortcuts</h3>
-      <p class="hint">Click a shortcut and press the new keys. Backspace removes it, Escape cancels.</p>
+      <p class="hint">Click a shortcut and press the new keys. Backspace removes it, Escape cancels. Export and Import take your changes to another computer.</p>
       {#if recordNote}<p class="hint note">{recordNote}</p>{/if}
       <div class="shortcuts">
         {#each groups as g (g.label)}
@@ -248,6 +276,9 @@
       </div>
       <div class="row">
         <button class="btn small" disabled={!Object.keys(shortcuts).length} onclick={() => void update((s) => (s.shortcuts = {}))}>Restore All Defaults</button>
+        <span class="spacer"></span>
+        <button class="btn small" onclick={() => void importFile()}>Import…</button>
+        <button class="btn small" onclick={() => void exportShortcuts()}>Export…</button>
       </div>
     {/if}
     {#if error}<p class="error">{error}</p>{/if}
@@ -347,6 +378,9 @@
   .pair input {
     flex: 1;
     min-width: 0;
+  }
+  .spacer {
+    flex: 1;
   }
   .row {
     display: flex;

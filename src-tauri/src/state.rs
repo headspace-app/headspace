@@ -81,6 +81,68 @@ pub fn recent_remove(store: State<'_, StateStore>, path: String) -> CmdResult<Ap
     store.update(|s| s.recent.retain(|p| *p != path))
 }
 
+#[tauri::command]
+pub fn workspace_create(store: State<'_, StateStore>, name: String) -> CmdResult<AppState> {
+    if name.trim().is_empty() {
+        return Err(CommandError::Other("A workspace needs a name.".into()));
+    }
+    store.update(|s| {
+        s.add_workspace(&name);
+    })
+}
+
+#[tauri::command]
+pub fn workspace_rename(
+    store: State<'_, StateStore>,
+    id: u32,
+    name: String,
+) -> CmdResult<AppState> {
+    store.update(|s| {
+        if let Some(w) = s.workspaces.iter_mut().find(|w| w.id == id) {
+            w.name = name;
+        }
+    })
+}
+
+/// Switch to workspace `id`, keeping `open_tabs` and `active_tab` (the tabs open now) for the
+/// one being left. The answer's `open_tabs` are the tabs to open.
+#[tauri::command]
+pub fn workspace_switch(
+    store: State<'_, StateStore>,
+    id: u32,
+    open_tabs: Vec<String>,
+    active_tab: Option<usize>,
+) -> CmdResult<AppState> {
+    let mut found = true;
+    let state = store.update(|s| {
+        s.open_tabs = open_tabs;
+        s.active_tab = active_tab;
+        found = s.switch_workspace(id);
+    })?;
+    if !found {
+        return Err(CommandError::Other(
+            "That workspace no longer exists.".into(),
+        ));
+    }
+    Ok(state)
+}
+
+/// Delete a workspace (not the last one). Deleting the current one switches to another: the
+/// answer's `open_tabs` are then the tabs to open.
+#[tauri::command]
+pub fn workspace_delete(
+    store: State<'_, StateStore>,
+    id: u32,
+    open_tabs: Vec<String>,
+    active_tab: Option<usize>,
+) -> CmdResult<AppState> {
+    store.update(|s| {
+        s.open_tabs = open_tabs;
+        s.active_tab = active_tab;
+        s.remove_workspace(id);
+    })
+}
+
 /// Replace the Repository Manager's folders and repositories.
 #[tauri::command]
 pub fn library_save(store: State<'_, StateStore>, library: Library) -> CmdResult<AppState> {

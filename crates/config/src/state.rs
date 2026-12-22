@@ -17,14 +17,31 @@ pub struct AppState {
     pub version: u32,
     /// Repository paths, most recent first.
     pub recent: Vec<String>,
-    /// Repository paths open in tabs, in tab order.
+    /// Repository paths open in tabs (in the current workspace), in tab order.
     pub open_tabs: Vec<String>,
     /// Index into `open_tabs`; `None` when the Repository Manager was active.
     pub active_tab: Option<usize>,
+    /// Named sets of tabs to switch between. The current one's tabs are `open_tabs` and
+    /// `active_tab`; the others keep theirs here.
+    pub workspaces: Vec<Workspace>,
+    /// The current workspace's id.
+    pub workspace: u32,
     /// The Repository Manager's repositories, in user folders.
     pub library: Library,
     /// Pinned and hidden branches, by repository path.
     pub branches: std::collections::BTreeMap<String, BranchPrefs>,
+}
+
+/// A workspace (its fields are snake_case in `state.json`, like the rest of it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Workspace {
+    pub id: u32,
+    pub name: String,
+    /// Its tabs while it isn't the current workspace (see `AppState::open_tabs`).
+    #[serde(default)]
+    pub open_tabs: Vec<String>,
+    #[serde(default)]
+    pub active_tab: Option<usize>,
 }
 
 /// One repository's branch choices. Branches are full ref names (`refs/heads/main`,
@@ -124,6 +141,13 @@ impl Default for AppState {
             active_tab: None,
             library: Library::default(),
             branches: Default::default(),
+            workspaces: vec![Workspace {
+                id: 1,
+                name: "Default".into(),
+                open_tabs: Vec::new(),
+                active_tab: None,
+            }],
+            workspace: 1,
         }
     }
 }
@@ -160,8 +184,92 @@ impl AppState {
             .map(|(path, p)| (path, p.normalized()))
             .filter(|(path, p)| !path.is_empty() && !p.is_empty())
             .collect();
+        self.normalize_workspaces();
         self.version = STATE_VERSION;
         self
+    }
+
+    /// At least one workspace, unique ids and names present, the current one existing, and
+    /// no tabs kept aside for the current one (its tabs are `open_tabs`).
+    fn normalize_workspaces(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        self.workspaces.retain(|w| seen.insert(w.id));
+        for w in &mut self.workspaces {
+            w.name = w.name.trim().to_owned();
+            if w.name.is_empty() {
+                w.name = format!("Workspace {}", w.id);
+            }
+            if w.active_tab.is_some_and(|i| i >= w.open_tabs.len()) {
+                w.active_tab = None;
+            }
+        }
+        if self.workspaces.is_empty() {
+            self.workspaces.push(Workspace {
+                id: 1,
+                name: "Default".into(),
+                open_tabs: Vec::new(),
+                active_tab: None,
+            });
+        }
+        if !self.workspaces.iter().any(|w| w.id == self.workspace) {
+            self.workspace = self.workspaces[0].id;
+        }
+        let current = self.workspace;
+        if let Some(w) = self.workspaces.iter_mut().find(|w| w.id == current) {
+            w.open_tabs.clear();
+            w.active_tab = None;
+        }
+    }
+
+    /// Add a workspace (without switching to it); returns its id.
+    pub fn add_workspace(&mut self, name: &str) -> u32 {
+        let id = self.workspaces.iter().map(|w| w.id).max().unwrap_or(0) + 1;
+        self.workspaces.push(Workspace {
+            id,
+            name: name.trim().to_owned(),
+            open_tabs: Vec::new(),
+            active_tab: None,
+        });
+        id
+    }
+
+    /// Make `id` the current workspace: the current tabs are kept aside and its tabs become
+    /// `open_tabs`. False when there is no such workspace.
+    pub fn switch_workspace(&mut self, id: u32) -> bool {
+        if id == self.workspace {
+            return true;
+        }
+        let Some(to) = self.workspaces.iter().position(|w| w.id == id) else {
+            return false;
+        };
+        let tabs = std::mem::take(&mut self.workspaces[to].open_tabs);
+        let active = self.workspaces[to].active_tab.take();
+        let current = self.workspace;
+        if let Some(w) = self.workspaces.iter_mut().find(|w| w.id == current) {
+            w.open_tabs = std::mem::replace(&mut self.open_tabs, tabs);
+            w.active_tab = std::mem::replace(&mut self.active_tab, active);
+        } else {
+            self.open_tabs = tabs;
+            self.active_tab = active;
+        }
+        self.workspace = id;
+        true
+    }
+
+    /// Remove a workspace other than the last one; removing the current one switches to the
+    /// first of the others.
+    pub fn remove_workspace(&mut self, id: u32) -> bool {
+        if self.workspaces.len() <= 1 || !self.workspaces.iter().any(|w| w.id == id) {
+            return false;
+        }
+        if id == self.workspace {
+            let other = self.workspaces.iter().find(|w| w.id != id).map(|w| w.id);
+            if let Some(o) = other {
+                self.switch_workspace(o);
+            }
+        }
+        self.workspaces.retain(|w| w.id != id);
+        true
     }
 
     /// Move (or add) `path` to the top of the recent list.
@@ -245,6 +353,51 @@ mod tests {
         assert_eq!(parents[4], (5, None));
         assert_eq!(lib.folders.len(), 5);
         assert_eq!(lib.repos, [r("/a", Some(2)), r("/b", None)]);
+    }
+
+    #[test]
+    fn workspaces_keep_their_own_tabs() {
+        let mut s = AppState {
+            open_tabs: vec!["/a".into(), "/b".into()],
+            active_tab: Some(1),
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!((s.workspace, s.workspaces[0].name.as_str()), (1, "Default"));
+        let work = s.add_workspace(" Work ");
+        assert!(s.switch_workspace(work));
+        assert_eq!((s.open_tabs.len(), s.active_tab), (0, None));
+        s.open_tabs = vec!["/c".into()];
+        assert!(s.switch_workspace(1));
+        assert_eq!(
+            (s.open_tabs.clone(), s.active_tab),
+            (vec!["/a".to_owned(), "/b".to_owned()], Some(1))
+        );
+        assert_eq!(s.workspaces[1].open_tabs, ["/c"]);
+        assert!(!s.switch_workspace(42));
+
+        // Removing the current one switches to another; the last one stays.
+        assert!(s.remove_workspace(1));
+        assert_eq!(
+            (s.workspace, s.open_tabs.clone()),
+            (work, vec!["/c".to_owned()])
+        );
+        assert!(!s.remove_workspace(work));
+        let s = s.normalized();
+        assert_eq!(s.workspaces.len(), 1);
+        assert!(s.workspaces[0].open_tabs.is_empty());
+    }
+
+    #[test]
+    fn old_state_gets_a_default_workspace() {
+        let s: AppState =
+            serde_json::from_str(r#"{"version": 1, "open_tabs": ["/a"], "workspaces": []}"#)
+                .unwrap();
+        let s = s.normalized();
+        assert_eq!(
+            (s.workspace, s.workspaces.len(), s.open_tabs.len()),
+            (1, 1, 1)
+        );
     }
 
     #[test]

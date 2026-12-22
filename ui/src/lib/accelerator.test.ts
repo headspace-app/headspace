@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceleratorFromEvent, displayAccelerator, matchesAccelerator, primaryModifier, withShortcut } from './accelerator';
+import { acceleratorFromEvent, displayAccelerator, matchesAccelerator, primaryModifier, validAccelerator, withShortcut } from './accelerator';
 import { detectPlatform } from './platform';
 
 const key = (code: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({
@@ -74,5 +74,14 @@ describe('acceleratorFromEvent', () => {
     expect(acceleratorFromEvent(key('KeyK'), true)).toBeNull();
     expect(acceleratorFromEvent(key('KeyK', { shiftKey: true }), true)).toBeNull();
     expect(acceleratorFromEvent(key('ShiftLeft', { shiftKey: true, metaKey: true }), true)).toBeNull();
+  });
+});
+
+describe('validAccelerator', () => {
+  it('accepts what can be recorded', () => {
+    for (const a of ['CmdOrCtrl+Shift+O', 'Alt+Up', 'F5', 'Shift+F2', 'Ctrl+Super+K', 'CmdOrCtrl+,']) expect(validAccelerator(a), a).toBe(true);
+  });
+  it('refuses the rest', () => {
+    for (const a of ['', 'O', 'Shift+O', 'Hyper+K', 'CmdOrCtrl+CmdOrCtrl+K', 'CmdOrCtrl+Escape', 'CmdOrCtrl+']) expect(validAccelerator(a), a).toBe(false);
   });
 });
