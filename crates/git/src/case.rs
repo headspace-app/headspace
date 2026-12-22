@@ -34,8 +34,17 @@ pub fn disk_case(path: &Path) -> PathBuf {
                 .and_then(|entries| {
                     spelled_on_disk(name, entries.flatten().map(|e| e.file_name()))
                 });
-                found = real.is_some();
-                out.push(real.unwrap_or_else(|| name.to_owned()));
+                match real {
+                    Some(real) => out.push(real),
+                    None => {
+                        // Not in the listing but there all the same (a Windows short name
+                        // like RUNNER~1, or a folder that can't be listed): kept as written,
+                        // and the parts after it are still looked up. Missing: the rest is
+                        // kept as written.
+                        out.push(name);
+                        found = out.exists();
+                    }
+                }
             }
             c => out.push(c.as_os_str()),
         }
@@ -245,5 +254,35 @@ mod tests {
         if cfg!(any(target_os = "macos", windows)) {
             assert_eq!(disk_case(&base.join("inner")), base.join("Inner"));
         }
+    }
+
+    /// A part that is there but not in its folder's listing (short names on Windows):
+    /// the parts after it are still corrected.
+    #[cfg(windows)]
+    #[test]
+    fn disk_case_through_short_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let long = dir.path().join("A long folder name");
+        std::fs::create_dir_all(long.join("Inner")).unwrap();
+        let mut buf = vec![0u16; 1024];
+        let wide: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(long.as_os_str())
+            .chain([0])
+            .collect();
+        // SAFETY: both buffers are valid for the lengths given.
+        let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+        if n == 0 || n as usize >= buf.len() {
+            return; // Short names are off on this volume.
+        }
+        let short = PathBuf::from(String::from_utf16_lossy(&buf[..n as usize]));
+        assert_eq!(
+            disk_case(&short.join("inner")),
+            disk_case(&short).join("Inner")
+        );
+    }
+
+    #[cfg(windows)]
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
     }
 }

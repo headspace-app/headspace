@@ -71,6 +71,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - GitLab and GitHub Enterprise servers served under a path (`example.com/gitlab`) can be signed in to.
 - The commit list scrolls through repositories with more than about a million commits.
 - The case check is fast in big folders, and recording a case change works for file names with `*` or `?`.
+- Name case is found through folders listed under another name, such as Windows short names (`RUNNER~1`).
 - Error messages with a `%` in them are no longer hidden as progress.
 - Automatic fetch no longer runs alongside your own operations. Closing a tab that is still working asks first.
 - Reopening tabs at launch puts each repository in its own tab, even when another tab is clicked meanwhile.
