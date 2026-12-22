@@ -177,7 +177,7 @@
 {#snippet section(key: string, title: string, count: number, body: Snippet, extra?: Snippet)}
   <div class="section">
     <div class="section-head">
-      <button class="section-toggle" onclick={() => toggle(closedSections, key)}>
+      <button class="section-toggle" aria-expanded={sectionOpen(key)} onclick={() => toggle(closedSections, key)}>
         <span class="section-title">{title}</span>
         {#if !sectionOpen(key) && count}<span class="count">{count}</span>{/if}
         <span class="chev">{#if sectionOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}</span>
@@ -265,7 +265,7 @@
 {/snippet}
 
 {#snippet folder(key: string, name: string, depth: number)}
-  <button class="item" style:padding-left="{8 + depth * 14}px" onclick={() => toggle(closedFolders, key)}>
+  <button class="item" style:padding-left="{8 + depth * 14}px" aria-expanded={folderOpen(key)} onclick={() => toggle(closedFolders, key)}>
     {#if folderOpen(key)}<FolderOpen size={14} strokeWidth={1.7} />{:else}<Folder size={14} strokeWidth={1.7} />{/if}
     <span class="label">{name}</span>
     <span class="chev">{#if folderOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}</span>
@@ -333,6 +333,7 @@
         class="item remote"
         style:padding-left="8px"
         title={r.url ?? r.name}
+        aria-expanded={folderOpen(key)}
         onclick={() => toggle(closedFolders, key)}
         oncontextmenu={(e) => {
           e.preventDefault();

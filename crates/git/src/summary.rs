@@ -7,7 +7,29 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::cli::Git;
 use crate::{Repository, Result};
+
+/// HEAD's commit count, and the times of its first (oldest root) and last commit.
+fn commit_stats(git: &Git, dir: &Path) -> Option<(usize, Option<i64>, Option<i64>)> {
+    let count = git
+        .run(dir, &["rev-list", "--count", "HEAD", "--"], None)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let times = |args: &[&str]| -> Option<Vec<i64>> {
+        let out = git.run(dir, args, None).ok()?;
+        Some(out.lines().filter_map(|l| l.trim().parse().ok()).collect())
+    };
+    let last = times(&["log", "-1", "--format=%ct", "HEAD", "--"])?
+        .into_iter()
+        .max();
+    let first = times(&["log", "--max-parents=0", "--format=%ct", "HEAD", "--"])?
+        .into_iter()
+        .min();
+    Some((count, first, last))
+}
 
 /// Most months the statistics go back.
 pub const MONTHS: usize = 12;
@@ -70,11 +92,20 @@ const README_NAMES: &[&str] = &[
 ];
 
 impl Repository {
-    pub fn summary(&self) -> Result<Summary> {
+    /// `git` counts the commits when it can: it reads git's commit-graph file, so a big
+    /// history takes milliseconds instead of reading every commit.
+    pub fn summary(&self, git: &Git) -> Result<Summary> {
         let info = self.info()?;
         let mut commits = 0;
         let (mut first, mut last) = (None, None);
-        if !info.head.unborn {
+        let counted = if info.head.unborn {
+            None
+        } else {
+            commit_stats(git, &info.path)
+        };
+        if let Some((n, f, l)) = counted {
+            (commits, first, last) = (n, f, l);
+        } else if !info.head.unborn {
             let mut walk = self.repo.revwalk()?;
             walk.push_head()?;
             for oid in walk {

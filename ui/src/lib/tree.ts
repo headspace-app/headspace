@@ -30,14 +30,18 @@ export const byName = (a: string, b: string) => a.localeCompare(b, undefined, { 
  */
 export function buildTree<T>(items: T[], pathOf: (item: T) => string, compact = false, alphabetical = false): TreeNode<T>[] {
   const root: TreeFolder<T> = { kind: 'folder', name: '', path: '', children: [] };
+  // Folders by path: tens of thousands of files stay fast.
+  const folders = new Map<string, TreeFolder<T>>();
   for (const item of items) {
     const parts = pathOf(item).split('/');
     let folder = root;
+    let path = '';
     for (let i = 0; i < parts.length - 1; i++) {
-      const path = parts.slice(0, i + 1).join('/');
-      let next = folder.children.find((c): c is TreeFolder<T> => c.kind === 'folder' && c.path === path);
+      path = i === 0 ? parts[0] : `${path}/${parts[i]}`;
+      let next = folders.get(path);
       if (!next) {
         next = { kind: 'folder', name: parts[i], path, children: [] };
+        folders.set(path, next);
         folder.children.push(next);
       }
       folder = next;

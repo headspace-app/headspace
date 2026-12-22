@@ -186,6 +186,19 @@ fn renames_and_blobs() {
             .unwrap(),
         b"# Sample\n"
     );
+    // Comparing only the file (and its old name) gives the same diff as the whole commit.
+    let oid = &h.commits[0].oid;
+    let whole = repo
+        .file_diff(oid, "README.txt", DiffOptions::default())
+        .unwrap();
+    let one = repo
+        .file_diff_of(oid, "README.txt", Some("README.md"), DiffOptions::default())
+        .unwrap();
+    assert_eq!(
+        serde_json::to_string(&whole).unwrap(),
+        serde_json::to_string(&one).unwrap()
+    );
+    assert_eq!(one.status, FileStatus::Renamed);
 }
 
 #[test]

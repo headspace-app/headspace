@@ -99,13 +99,19 @@ class Workspace {
   /** Open a workspace's tabs (in a window with none). */
   async #openTabs(state: AppState | null) {
     const paths = state?.open_tabs ?? [];
-    for (const p of paths) {
-      // Each opens in its own placeholder, whichever tab is clicked meanwhile.
-      const placeholder = tabs.openManager().id;
-      const opened = await this.openRepository(p, placeholder);
-      // Failed, or already open: the placeholder goes.
-      if (!opened || tabs.list.find((t) => t.id === placeholder)?.kind === 'manager') tabs.close(placeholder);
-    }
+    // All at once, each in its own placeholder tab (so the order stays, whichever finishes
+    // first and whichever tab is clicked meanwhile).
+    const unique = [...new Set(paths)];
+    const placeholders = unique.map(() => tabs.openManager().id);
+    this.#opening = true;
+    await Promise.all(
+      unique.map(async (p, i) => {
+        const placeholder = placeholders[i];
+        const opened = await this.openRepository(p, placeholder);
+        // Failed, or already open: the placeholder goes.
+        if (!opened || tabs.list.find((t) => t.id === placeholder)?.kind === 'manager') tabs.close(placeholder);
+      }),
+    ).finally(() => (this.#opening = false));
     if (tabs.list.length === 0) tabs.openManager();
     const active = state?.active_tab;
     const repoTabs = tabs.list.filter((t) => t.kind === 'repo');
@@ -121,8 +127,11 @@ class Workspace {
     return [repoTabs.map((t) => t.repo.info.path), active >= 0 ? active : null];
   }
 
+  /** Tabs are being reopened: saved once they all are. */
+  #opening = false;
+
   persist() {
-    if (this.switching) return;
+    if (this.switching || this.#opening) return;
     void ipc.stateSaveTabs(...this.#tabsNow()).catch((e) => console.error('could not save tabs', e));
   }
 

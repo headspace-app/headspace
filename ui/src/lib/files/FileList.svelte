@@ -40,19 +40,85 @@
     else toggled.add(path);
   }
 
-  /** Visible rows in order, for keyboard navigation. */
-  const rows = $derived.by(() => {
-    if (mode === 'list') return items.map((item) => ({ item, path: pathOf(item) }));
-    const out: { item: T; path: string }[] = [];
-    const walk = (nodes: TreeNode<T>[]) => {
+  type Row =
+    | { kind: 'folder'; node: TreeNode<T> & { kind: 'folder' }; depth: number }
+    | { kind: 'file'; item: T; path: string; depth: number; label: string; hint: string };
+
+  /** Every row shown (open folders' contents), in order. */
+  const shown = $derived.by((): Row[] => {
+    if (mode === 'list')
+      return items.map((item) => {
+        const path = pathOf(item);
+        return { kind: 'file', item, path, depth: 0, label: baseName(path), hint: dirName(path) };
+      });
+    const out: Row[] = [];
+    const walk = (nodes: TreeNode<T>[], depth: number) => {
       for (const n of nodes) {
-        if (n.kind === 'leaf') out.push({ item: n.item, path: n.path });
-        else if (isOpen(n.path)) walk(n.children);
+        if (n.kind === 'leaf') out.push({ kind: 'file', item: n.item, path: n.path, depth: depth + 1, label: n.name, hint: '' });
+        else {
+          out.push({ kind: 'folder', node: n, depth });
+          if (isOpen(n.path)) walk(n.children, depth + 1);
+        }
       }
     };
-    walk(tree);
+    walk(tree, 0);
     return out;
   });
+
+  /** File rows in order, for keyboard navigation. */
+  const rows = $derived(shown.flatMap((r) => (r.kind === 'file' ? [r] : [])));
+
+  // Only the rows in view (and some around) are drawn: a checkout of a big project can
+  // list tens of thousands of files. The list scrolls with whatever scrolls around it.
+  const ROW = 24;
+  const OVERSCAN = 30;
+  let host = $state<HTMLDivElement>();
+  let scroller = $state<HTMLElement | null>(null);
+  let viewTop = $state(0);
+  let viewHeight = $state(800);
+
+  function measure() {
+    if (!host || !scroller) return;
+    const offset = host.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    viewTop = -offset;
+    viewHeight = scroller.clientHeight;
+  }
+
+  $effect(() => {
+    if (!host) return;
+    let el = host.parentElement;
+    while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    scroller = el;
+    if (!el) return;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    observer.observe(host);
+    el.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      el.removeEventListener('scroll', measure);
+    };
+  });
+
+  // Rows above may have changed size (a commit message, the other list): measure again.
+  $effect(() => {
+    void shown.length;
+    measure();
+  });
+
+  const first = $derived(scroller ? Math.max(0, Math.floor((viewTop - 4) / ROW) - OVERSCAN) : 0);
+  const last = $derived(scroller ? Math.min(shown.length, Math.ceil((viewTop + viewHeight) / ROW) + OVERSCAN) : shown.length);
+  const windowed = $derived(shown.slice(first, Math.max(first, last)));
+
+  /** Scroll so row `i` of `shown` is in view. */
+  function reveal(i: number) {
+    if (!scroller || !host || i < 0) return;
+    measure();
+    const top = 4 + i * ROW;
+    if (top < viewTop) scroller.scrollTop -= viewTop - top;
+    else if (top + ROW > viewTop + viewHeight) scroller.scrollTop += top + ROW - (viewTop + viewHeight);
+  }
 
   function keydown(e: KeyboardEvent) {
     if ((e.key === 'Enter' || e.key === ' ') && onactivate) {
@@ -69,9 +135,7 @@
     const next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
     if (next) {
       onselect(next.item);
-      // Read now: an event's currentTarget is gone once it has been handled.
-      const host = e.currentTarget as HTMLElement | null;
-      requestAnimationFrame(() => host?.querySelector('.file.selected')?.scrollIntoView({ block: 'nearest' }));
+      reveal(shown.indexOf(next));
     }
   }
 
@@ -107,40 +171,39 @@
   </div>
 {/snippet}
 
-{#snippet nodes(list: TreeNode<T>[], depth: number)}
+<div class="files" role="listbox" tabindex="0" onkeydown={keydown} bind:this={host} style:height="{8 + shown.length * ROW}px">
+  <div style:height="{first * ROW}px"></div>
   <!-- A deleted file and a new folder can share a path: the kind keeps the keys apart. -->
-  {#each list as n (`${n.kind}:${n.path}`)}
-    {#if n.kind === 'folder'}
-      <div class="folder" style:padding-left="{4 + depth * 16}px" role="treeitem" tabindex="-1" aria-selected="false" aria-expanded={isOpen(n.path)}
+  {#each windowed as r (r.kind === 'folder' ? `folder:${r.node.path}` : `leaf:${r.path}`)}
+    {#if r.kind === 'folder'}
+      {@const n = r.node}
+      <div class="folder" style:padding-left="{4 + r.depth * 16}px" role="treeitem" tabindex="0" aria-selected="false" aria-expanded={isOpen(n.path)}
         onmousedown={() => !ondrag && toggle(n.path)}
         onclick={() => ondrag && toggle(n.path)}
         onpointerdown={(e) => ondrag?.(leaves(n.children), e)}
-        onkeydown={() => {}}>
+        onkeydown={(e) => {
+          // Enter or Space toggles; Right opens, Left closes.
+          const want = e.key === 'ArrowRight' ? true : e.key === 'ArrowLeft' ? false : e.key === 'Enter' || e.key === ' ' ? !isOpen(n.path) : null;
+          if (want === null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (want !== isOpen(n.path)) toggle(n.path);
+        }}>
         {#if isOpen(n.path)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
         <Folder size={14} strokeWidth={1.6} class="folder-icon" />
         <span class="name">{n.name}</span>
       </div>
-      {#if isOpen(n.path)}{@render nodes(n.children, depth + 1)}{/if}
     {:else}
-      {@render fileRow(n.item, n.path, depth + 1, n.name, '')}
+      {@render fileRow(r.item, r.path, r.depth, r.label, r.hint)}
     {/if}
   {/each}
-{/snippet}
-
-<div class="files" role="listbox" tabindex="0" onkeydown={keydown}>
-  {#if mode === 'tree'}
-    {@render nodes(tree, 0)}
-  {:else}
-    {#each items as item (pathOf(item))}
-      {@render fileRow(item, pathOf(item), 0, baseName(pathOf(item)), dirName(pathOf(item)))}
-    {/each}
-  {/if}
 </div>
 
 <style>
   .files {
     outline: none;
     padding: 4px 0;
+    box-sizing: border-box;
   }
   .file,
   .folder {

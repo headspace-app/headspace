@@ -1,6 +1,7 @@
 //! Markdown (READMEs, pull request descriptions) as HTML that is safe to put in the page:
 //! raw HTML in the source is dropped, images are shown as their description (no network
-//! requests), and links keep only `https:`, `http:`, `mailto:` and `#anchor` targets;
+//! requests), headings get ids for `#anchor` links, and links keep only `https:`, `http:`,
+//! `mailto:` and `#anchor` targets;
 //! relative links are made absolute against `base` (the repository's web page) or dropped.
 
 use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
@@ -89,8 +90,49 @@ pub fn render(text: &str, base: Option<&str>) -> String {
         other => Some(other),
     });
     let mut out = String::new();
-    html::push_html(&mut out, events);
+    html::push_html(&mut out, with_heading_ids(events.collect()).into_iter());
     out
+}
+
+/// Headings get ids as on GitHub and GitLab (`## Build from source` → `build-from-source`),
+/// so a README's table of contents (`[Build](#build-from-source)`) scrolls to them.
+fn with_heading_ids(mut events: Vec<Event<'_>>) -> Vec<Event<'_>> {
+    let mut used: std::collections::HashMap<String, usize> = Default::default();
+    let mut i = 0;
+    while i < events.len() {
+        if let Event::Start(Tag::Heading { id: None, .. }) = &events[i] {
+            let mut text = String::new();
+            for e in &events[i + 1..] {
+                match e {
+                    Event::End(TagEnd::Heading(_)) => break,
+                    Event::Text(t) | Event::Code(t) => text.push_str(t),
+                    _ => {}
+                }
+            }
+            let base = slug(&text);
+            let n = used.entry(base.clone()).or_insert(0);
+            let id = if *n == 0 { base } else { format!("{base}-{n}") };
+            *n += 1;
+            if let Event::Start(Tag::Heading { id: slot, .. }) = &mut events[i] {
+                *slot = Some(CowStr::from(id));
+            }
+        }
+        i += 1;
+    }
+    events
+}
+
+/// Lowercase; letters, digits, `-` and `_` kept; spaces become `-`; the rest dropped.
+fn slug(text: &str) -> String {
+    text.trim()
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+            _ => None,
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -108,9 +150,21 @@ mod tests {
             "# Title\n\nSome *text* and `code`.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
             None,
         );
-        assert!(h.contains("<h1>Title</h1>"));
+        assert!(h.contains(r#"<h1 id="title">Title</h1>"#));
         assert!(h.contains("<em>text</em>"));
         assert!(h.contains("<table>"));
+    }
+
+    #[test]
+    fn heading_ids() {
+        let h = render(
+            "# Build from source\n\n## What's `new`?\n\n## Build from source\n\n## Über\n",
+            None,
+        );
+        assert!(h.contains(r#"<h1 id="build-from-source">"#), "{h}");
+        assert!(h.contains(r#"<h2 id="whats-new">"#), "{h}");
+        assert!(h.contains(r#"<h2 id="build-from-source-1">"#), "{h}");
+        assert!(h.contains(r#"<h2 id="über">"#), "{h}");
     }
 
     #[test]

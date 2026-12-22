@@ -77,6 +77,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - Context menus are freed after use.
 - Finishing a git flow branch checks that the branches exist and the tag is free before merging anything.
 
+### Improvements
+
+- Long file lists (Local Changes, a commit's files) draw only the rows in view, so tens of thousands of changed files stay smooth. Pull request file lists skip drawing rows out of view.
+- Reloads after changes are merged into one at a time, and operations in a repository run one after another (automatic fetches included) instead of failing on git's lock files.
+- Clicking a file in a big commit compares only that file. Commits shown lately are kept, so going back to one is instant.
+- The Repository Manager counts commits with git's commit-graph: fast on big histories.
+- The commit graph draws fewer elements per row, and a long scroll keeps only the rows nearby loaded.
+- Accessibility: faint text has more contrast, status badges are read out by screen readers, folders in file lists open and close with the keyboard, toggle buttons say whether they're on, and every control shows a focus outline when used with the keyboard.
+- README headings get anchors, so a table of contents scrolls to them. Email links open the mail app.
+- Reopening a workspace's tabs opens them all at once.
+- Releases: the full checks and tests run before a tag is built, and only the job that creates the release can write to the repository.
+
 ### Platforms and releases
 
 - On macOS and Windows, a repository opened with its path in another case (`~/code/app` for `~/Code/App`) is recognized as the same one, and the recent list keeps one entry for it.

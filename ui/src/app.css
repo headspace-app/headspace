@@ -4,7 +4,8 @@
   --bg: #ffffff;
   --fg: #1c2027;
   --fg-muted: #6b7280;
-  --fg-faint: #a5abb5;
+  /* At least 3:1 on the window and sidebar backgrounds. */
+  --fg-faint: #858b96;
   --bg-titlebar: #e9ebef;
   --bg-sidebar: #f6f7f9;
   --bg-toolbar: #f6f7f9;
@@ -67,7 +68,7 @@
   --bg: #1b1e24;
   --fg: #e4e7ec;
   --fg-muted: #949aa6;
-  --fg-faint: #5d636e;
+  --fg-faint: #737985;
   --bg-titlebar: #15171c;
   --bg-sidebar: #191c21;
   --bg-toolbar: #1b1e24;
@@ -234,6 +235,11 @@ body,
 :where(.btn):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+/* Every other control shows where the keyboard is, too (not on mouse clicks). */
+:where(button, [role='tab'], [role='treeitem'], [role='option'], a, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* Windows and Linux draw wide, always-visible scrollbars; thin ones like macOS's instead. */

@@ -21,6 +21,8 @@ import { nextMatch } from '../commits/search';
 import { issuesBase } from '../hosting';
 
 export const PAGE_SIZE = 200;
+/** Pages of history rows kept loaded (200 × 200 rows). */
+const MAX_PAGES = 200;
 
 const toggled = (list: string[], item: string) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
@@ -265,34 +267,44 @@ export class RepoTab {
    * the error is thrown for the caller to handle (e.g. to offer a forced retry).
    */
   async run(op: () => Promise<unknown>, refs = false, quiet = false): Promise<boolean> {
+    this.#running++;
     this.busy = true;
     this.notice = null;
     try {
-      // After a background fetch, which may be writing the same refs.
-      await this.#background;
-      this.#outcome(await op());
+      this.#outcome(await this.#exclusive(op));
       return true;
     } catch (e) {
       if (quiet) throw e;
       this.notice = String(e);
       return false;
     } finally {
-      this.busy = false;
+      this.busy = --this.#running > 0;
       await this.refresh({ refs, files: true });
     }
   }
 
-  /** The automatic fetch in progress: operations wait for it. */
-  #background: Promise<void> | null = null;
+  /** Operations asked for and not finished (waiting their turn or running). */
+  #running = 0;
+  /** The last operation queued: git commands that change the repository run one at a time
+   *  (two at once fail on git's lock files), background fetches included. */
+  #queue: Promise<unknown> = Promise.resolve();
+
+  #exclusive<T>(op: () => Promise<T>): Promise<T> {
+    const next = this.#queue.then(op, op);
+    this.#queue = next.catch(() => {});
+    return next;
+  }
+
+  #fetching = false;
 
   /** Fetch in the background (signed-in accounts only, nobody asked), unless busy. */
   fetchQuietly() {
-    if (this.busy || this.#background) return;
-    this.#background = ipc
-      .repoFetchQuietly(this.id)
+    if (this.busy || this.#fetching) return;
+    this.#fetching = true;
+    void this.#exclusive(() => ipc.repoFetchQuietly(this.id))
       .then(() => this.refresh({ refs: true, files: false }))
       .catch(() => {})
-      .finally(() => (this.#background = null));
+      .finally(() => (this.#fetching = false));
   }
 
   /** A network operation: shows `label` then git's progress, and can be cancelled. */
@@ -373,7 +385,28 @@ export class RepoTab {
   }
 
   /** Called when the file watcher reports a change. */
-  async refresh(change: { refs: boolean; files: boolean }) {
+  /** What to reload next, merged from the requests made while a reload runs. */
+  #pending: { refs: boolean; files: boolean } | null = null;
+  #refreshing: Promise<void> | null = null;
+
+  /** Reload what changed. One reload at a time: requests made meanwhile (file watcher,
+   *  operations, focus) are merged into one more. Resolves when this request is done. */
+  refresh(change: { refs: boolean; files: boolean }): Promise<void> {
+    this.#pending = {
+      refs: change.refs || (this.#pending?.refs ?? false),
+      files: change.files || (this.#pending?.files ?? false),
+    };
+    this.#refreshing ??= (async () => {
+      while (this.#pending) {
+        const next = this.#pending;
+        this.#pending = null;
+        await this.#reload(next).catch((e) => console.error('refresh failed', e));
+      }
+    })().finally(() => (this.#refreshing = null));
+    return this.#refreshing;
+  }
+
+  async #reload(change: { refs: boolean; files: boolean }) {
     if (change.refs) {
       const selected = this.selectedOid;
       const made = this.#selections;
@@ -472,7 +505,14 @@ export class RepoTab {
     const generation = this.#generation;
     try {
       const rows = await ipc.repoHistoryPage(this.id, page * PAGE_SIZE, PAGE_SIZE);
-      if (generation === this.#generation) this.#pages.set(page, rows);
+      if (generation === this.#generation) {
+        this.#pages.set(page, rows);
+        // Keep the pages near this one (a long scroll through a big history would
+        // otherwise keep every row loaded).
+        if (this.#pages.size > MAX_PAGES)
+          for (const p of [...this.#pages.keys()].sort((a, b) => Math.abs(b - page) - Math.abs(a - page)).slice(0, this.#pages.size - MAX_PAGES))
+            this.#pages.delete(p);
+      }
     } catch (e) {
       if (generation === this.#generation) this.error = `Could not read history: ${e}`;
     } finally {

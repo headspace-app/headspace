@@ -367,8 +367,14 @@ fn summary_statistics_and_finding_repositories() {
     );
 
     let r = Repository::open(d).unwrap();
-    let s = r.summary().unwrap();
+    let s = r.summary(&Git::default()).unwrap();
     assert_eq!(s.commits, 4);
+    // Without git, by reading the commits: the same.
+    let slow = r.summary(&Git::new(Some("/no/such/git"))).unwrap();
+    assert_eq!(
+        (slow.commits, slow.first_commit, slow.last_commit),
+        (s.commits, s.first_commit, s.last_commit)
+    );
     assert_eq!(s.branch.as_deref(), Some("main"));
     assert_eq!(s.changed_files, 2);
     assert!(s.size > 0);

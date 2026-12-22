@@ -177,6 +177,7 @@
                       <button
                         class="mini"
                         class:on={p.theirsFirst}
+                        aria-pressed={p.theirsFirst}
                         title="Put the checked lines of theirs before ours"
                         onclick={(e) => {
                           e.preventDefault();
@@ -187,6 +188,7 @@
                       <button
                         class="mini"
                         class:on={p.neither}
+                        aria-pressed={p.neither}
                         title="Resolve by keeping no lines from either side"
                         onclick={(e) => {
                           e.preventDefault();

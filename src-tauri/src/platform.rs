@@ -105,7 +105,11 @@ pub fn reveal(os: Os, path: &Path, exists: bool) -> Vec<Launch> {
 pub fn browser(os: Os, url: &str) -> Option<Vec<Launch>> {
     let lower = url.to_ascii_lowercase();
     let web = lower.starts_with("https://") || lower.starts_with("http://");
-    if !web
+    // Email links open the mail app.
+    let mail = lower
+        .strip_prefix("mailto:")
+        .is_some_and(|to| to.contains('@'));
+    if !(web || mail)
         || url
             .chars()
             .any(|c| c.is_whitespace() || c.is_control() || c == '"')
@@ -310,12 +314,15 @@ mod tests {
             browser(Os::Linux, "HTTP://x.example").unwrap()[0].program,
             "xdg-open"
         );
+        assert!(browser(Os::Mac, "mailto:me@example.com?subject=Hi").is_some());
         for bad in [
             "file:///etc/passwd",
             "javascript:alert(1)",
             "/Applications/Calculator.app",
             "https://a b",
             "https://x\"\"",
+            "mailto:",
+            "mailto:a b@c.d",
         ] {
             assert!(browser(Os::Mac, bad).is_none(), "{bad}");
         }

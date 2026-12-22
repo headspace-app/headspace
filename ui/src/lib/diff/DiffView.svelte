@@ -252,13 +252,13 @@
       </span>
       <span class="tools">
         {#if !fixed}
-        <button title="Ignore whitespace" class:on={diffPrefs.ignoreWhitespace} onclick={() => set('ignoreWhitespace', !diffPrefs.ignoreWhitespace)}><Space size={14} /></button>
-        <button title="Wrap lines" class:on={diffPrefs.wrap} onclick={() => set('wrap', !diffPrefs.wrap)}><TextWrap size={14} /></button>
+        <button title="Ignore whitespace" class:on={diffPrefs.ignoreWhitespace} aria-pressed={diffPrefs.ignoreWhitespace} onclick={() => set('ignoreWhitespace', !diffPrefs.ignoreWhitespace)}><Space size={14} /></button>
+        <button title="Wrap lines" class:on={diffPrefs.wrap} aria-pressed={diffPrefs.wrap} onclick={() => set('wrap', !diffPrefs.wrap)}><TextWrap size={14} /></button>
         <button title="Fewer context lines" disabled={diffPrefs.context === 0} onclick={() => set('context', stepContext(diffPrefs.context, -1))}><ChevronsDownUp size={14} /></button>
         <button title="More context lines" disabled={diffPrefs.context === null} onclick={() => set('context', stepContext(diffPrefs.context, 1))}><ChevronsUpDown size={14} /></button>
-        <button title="Entire file" class:on={diffPrefs.context === null} onclick={() => set('context', diffPrefs.context === null ? 3 : null)}><ScrollText size={14} /></button>
+        <button title="Entire file" class:on={diffPrefs.context === null} aria-pressed={diffPrefs.context === null} onclick={() => set('context', diffPrefs.context === null ? 3 : null)}><ScrollText size={14} /></button>
         {/if}
-        <button title="Side by side" class:on={diffPrefs.split} onclick={() => set('split', !diffPrefs.split)}><Columns2 size={14} /></button>
+        <button title="Side by side" class:on={diffPrefs.split} aria-pressed={diffPrefs.split} onclick={() => set('split', !diffPrefs.split)}><Columns2 size={14} /></button>
         {#if !detached && !fixed}
           <button title="Open in New Window" onclick={openWindow}><Maximize2 size={14} /></button>
         {/if}

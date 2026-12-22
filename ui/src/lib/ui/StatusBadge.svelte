@@ -16,7 +16,7 @@
   };
 </script>
 
-<span class="badge" style:background={look[status].color} title={look[status].label}>{look[status].glyph}</span>
+<span class="badge" style:background={look[status].color} title={look[status].label} role="img" aria-label={look[status].label}>{look[status].glyph}</span>
 
 <style>
   .badge {

@@ -6,8 +6,8 @@
 </script>
 
 <span class="toggle">
-  <button class:on={mode === 'tree'} title="Show as tree" onclick={() => (mode = 'tree')}><ListTree size={14} /></button>
-  <button class:on={mode === 'list'} title="Show as list" onclick={() => (mode = 'list')}><List size={14} /></button>
+  <button class:on={mode === 'tree'} aria-pressed={mode === 'tree'} title="Show as tree" onclick={() => (mode = 'tree')}><ListTree size={14} /></button>
+  <button class:on={mode === 'list'} aria-pressed={mode === 'list'} title="Show as list" onclick={() => (mode = 'list')}><List size={14} /></button>
 </span>
 
 <style>

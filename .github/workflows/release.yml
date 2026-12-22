@@ -17,8 +17,9 @@ on:
     tags:
       - 'v*'
 
+# Read-only, except the job that creates the release.
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -47,8 +48,13 @@ jobs:
             exit 1
           fi
 
-  build:
+  # The same checks and tests as every push to main, on all three systems.
+  test:
     needs: check
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: [check, test]
     strategy:
       fail-fast: false
       matrix:
@@ -154,6 +160,8 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7

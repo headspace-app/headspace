@@ -576,6 +576,9 @@
     gap: 6px;
     width: 100%;
     height: var(--row-height);
+    /* Up to 3,000 files: rows out of view aren't laid out or drawn. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto var(--row-height);
     padding: 0 10px;
     font: inherit;
     color: var(--fg);

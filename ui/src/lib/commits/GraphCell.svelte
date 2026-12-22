@@ -19,17 +19,26 @@
     const m = (y1 + y2) / 2;
     return `M${x1} ${y1}C${x1} ${m} ${x2} ${m} ${x2} ${y2}`;
   }
+
+  /** One path per color, however many lines: wide graphs stay a few elements a row. */
+  const byColor = $derived.by(() => {
+    const out = new Map<number, string>();
+    for (const e of graph.edges) {
+      const d =
+        e.kind === 'pass'
+          ? path(x(e.from), 0, x(e.to), height)
+          : e.kind === 'in'
+            ? path(x(e.from), 0, x(graph.lane), mid)
+            : path(x(graph.lane), mid, x(e.to), height);
+      out.set(e.color, (out.get(e.color) ?? '') + d);
+    }
+    return [...out];
+  });
 </script>
 
 <svg width={graph.width * LANE} {height} aria-hidden="true">
-  {#each graph.edges as e, i (i)}
-    {#if e.kind === 'pass'}
-      <path d={path(x(e.from), 0, x(e.to), height)} stroke={color(e.color)} />
-    {:else if e.kind === 'in'}
-      <path d={path(x(e.from), 0, x(graph.lane), mid)} stroke={color(e.color)} />
-    {:else}
-      <path d={path(x(graph.lane), mid, x(e.to), height)} stroke={color(e.color)} />
-    {/if}
+  {#each byColor as [c, d] (c)}
+    <path {d} stroke={color(c)} />
   {/each}
   <circle
     cx={x(graph.lane)}

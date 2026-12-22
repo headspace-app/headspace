@@ -48,9 +48,10 @@ pub struct RepoSummary {
 }
 
 #[tauri::command]
-pub async fn repo_summary(path: String) -> CmdResult<RepoSummary> {
+pub async fn repo_summary(config: State<'_, AppConfig>, path: String) -> CmdResult<RepoSummary> {
+    let git = config.git();
     blocking(move || {
-        let s = Repository::open(std::path::Path::new(&path))?.summary()?;
+        let s = Repository::open(std::path::Path::new(&path))?.summary(&git)?;
         let remotes: Vec<RemoteLink> = s
             .remotes
             .into_iter()

@@ -39,6 +39,40 @@ pub struct Session {
     pub(crate) running: Mutex<HashMap<u64, cli::Running>>,
     /// Branches left out of the commit list (full ref names).
     hidden: RwLock<HashSet<String>>,
+    /// Commits shown lately (a commit never changes): going back to one is instant, and a
+    /// file's diff compares only that file.
+    commits: Mutex<Recent<CommitDetails>>,
+}
+
+/// The last few values by key, the oldest dropped first.
+pub(crate) struct Recent<T> {
+    entries: std::collections::VecDeque<(String, Arc<T>)>,
+    size: usize,
+}
+
+impl<T> Recent<T> {
+    pub(crate) fn new(size: usize) -> Self {
+        Self {
+            entries: Default::default(),
+            size,
+        }
+    }
+
+    pub(crate) fn get(&mut self, key: &str) -> Option<Arc<T>> {
+        let i = self.entries.iter().position(|(k, _)| k == key)?;
+        let e = self.entries.remove(i)?;
+        let v = e.1.clone();
+        self.entries.push_back(e);
+        Some(v)
+    }
+
+    pub(crate) fn put(&mut self, key: String, value: Arc<T>) {
+        self.entries.retain(|(k, _)| *k != key);
+        if self.entries.len() >= self.size {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((key, value));
+    }
 }
 
 #[derive(Default)]
@@ -111,6 +145,7 @@ pub async fn repo_open(
             _watcher: Mutex::new(watcher),
             running: Mutex::new(HashMap::new()),
             hidden: RwLock::new(branch_prefs.hidden.iter().cloned().collect()),
+            commits: Mutex::new(Recent::new(32)),
         }),
     );
     store.touch_recent(&info.path.to_string_lossy());
@@ -244,7 +279,22 @@ pub async fn repo_commit(
     let s = repos.get(id)?;
     blocking(move || {
         let labels = s.history()?.labels.get(&oid).cloned().unwrap_or_default();
-        Ok(s.repo.lock().commit_details(&oid, labels)?)
+        // Not `match s.commits.lock()…`: the lock would be held through the match, and
+        // taking it again to store the commit would wait forever.
+        let cached = s.commits.lock().get(&oid);
+        let details = match cached {
+            Some(d) => d,
+            None => {
+                let d = Arc::new(s.repo.lock().commit_details(&oid, Vec::new())?);
+                s.commits.lock().put(oid.clone(), d.clone());
+                d
+            }
+        };
+        // Labels change as branches move: always the current ones.
+        Ok(CommitDetails {
+            refs: labels,
+            ..(*details).clone()
+        })
     })
     .await
 }
@@ -259,9 +309,19 @@ pub async fn repo_file_diff(
 ) -> CmdResult<FileDiff> {
     let s = repos.get(id)?;
     blocking(move || {
-        Ok(s.repo
-            .lock()
-            .file_diff(&oid, &path, options.unwrap_or_default())?)
+        let options = options.unwrap_or_default();
+        // The commit's file list says the file's old name: then only it is compared.
+        let known = s.commits.lock().get(&oid).and_then(|d| {
+            d.files
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.old_path.clone())
+        });
+        let repo = s.repo.lock();
+        Ok(match known {
+            Some(old) => repo.file_diff_of(&oid, &path, old.as_deref(), options)?,
+            None => repo.file_diff(&oid, &path, options)?,
+        })
     })
     .await
 }

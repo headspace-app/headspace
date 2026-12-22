@@ -171,7 +171,7 @@
 <div class="prefs">
   <nav aria-label="Sections">
     {#each SECTIONS as s (s.id)}
-      <button class:on={section === s.id} onclick={() => (section = s.id)}>{s.label}</button>
+      <button class:on={section === s.id} aria-current={section === s.id ? 'page' : undefined} onclick={() => (section = s.id)}>{s.label}</button>
     {/each}
   </nav>
   <div class="content">

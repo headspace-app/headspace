@@ -136,6 +136,34 @@ impl Repository {
             .ok_or_else(|| Error::NotFound(format!("{path} is not changed in this commit")))?;
         read_file_diff(&diff, index, opts)
     }
+
+    /// [`Repository::file_diff`] for a file whose old name (when renamed) is known from the
+    /// commit's file list: only that file is compared, not the whole commit.
+    pub fn file_diff_of(
+        &self,
+        oid: &str,
+        path: &str,
+        old_path: Option<&str>,
+        opts: DiffOptions,
+    ) -> Result<FileDiff> {
+        let commit = self.repo.find_commit(Self::oid(oid)?)?;
+        let mut o = git2::DiffOptions::new();
+        o.context_lines(opts.context.unwrap_or(u32::MAX / 2))
+            .ignore_whitespace(opts.ignore_whitespace)
+            .interhunk_lines(0)
+            .disable_pathspec_match(true)
+            .pathspec(path);
+        if let Some(old) = old_path {
+            o.pathspec(old);
+        }
+        let diff = self.commit_diff(&commit, &mut o)?;
+        let (index, _) = diff
+            .deltas()
+            .enumerate()
+            .find(|(_, d)| describe(d).0 == path)
+            .ok_or_else(|| Error::NotFound(format!("{path} is not changed in this commit")))?;
+        read_file_diff(&diff, index, opts)
+    }
 }
 
 /// The diff of the file at `index` in `diff`, as shown in the UI.
