@@ -3,42 +3,77 @@
 </p>
 
 <h1 align="center">Headspace</h1>
-<h3 align="center">A fast, friendly Git client for the desktop.</h3>
+<h3 align="center">A fast, friendly Git client for the desktop.<br />See your history, shape your commits, and work with your team's pull requests.</h3>
 
 ## About
 
-Headspace is a free, open-source Git client built with Rust, Tauri and Svelte. Repository work
-runs in Rust (libgit2 for reading, your own `git` for changes, so hooks, credential helpers and
-signing behave exactly as in the terminal), and the commit graph is computed in Rust and streamed
-to the UI so large repositories stay smooth.
+Headspace is a free, open-source Git client for macOS, Windows and Linux, built with Rust, Tauri and Svelte.
 
-Headspace is in early development. It runs on macOS, Windows and Linux.
+Repository work runs in Rust. Headspace reads with libgit2 and makes changes with your own `git`, so hooks, credential helpers and commit signing behave exactly as in the terminal. The commit graph is computed in Rust and loaded in pages, so histories of 100,000 commits stay smooth. Settings and repository lists are stored locally in plain files. Account tokens never go in them: they're kept in the macOS Keychain, Windows Credential Manager or the Linux Secret Service.
 
-## Install
+## Highlights
 
-Download the installer for your system from the
-[latest release](https://github.com/headspace-app/headspace/releases/latest). Installed copies
-update themselves.
+- **Read your history:** A commit list with a colored graph, branch and tag labels, and search as you type. Commit details with diffs (inline or side by side, changed words highlighted, image diffs). Blame, File History and a Contributors view.
+- **Commit with care:** Stage files, hunks or single lines, or drag files between Unstaged and Staged. Write the message with a subject counter and your recent messages a click away. Amend, stash, and discard with confirmation.
+- **Rewrite with confidence:** Interactive rebase by dragging (pick, reword, edit, squash, fixup, drop). Cherry-pick or revert several commits at once, and reset. Resolve conflicts in the built-in resolver, line by line, including images and other binary files.
+- **Manage branches:** Branches in a sidebar with pins, hiding and ahead/behind counts. Drag a branch onto another to merge, rebase, fast-forward or push. Tags, remotes, worktrees and submodules, plus built-in Git flow (features, bugfixes, releases, hotfixes, support branches).
+- **Work with pull requests:** Sign in to GitHub (also Enterprise), GitLab or Bitbucket. List, review, comment on, merge and check out pull requests, and create new ones, also across forks and as drafts.
+- **Handle big files:** Git LFS patterns, downloads and file locking, with LFS files described in diffs.
+- **Organize repositories:** A Repository Manager with folders, status badges and drag and drop, workspaces for sets of open tabs, and Quick Launch (`⌘P` on macOS, `Ctrl+P` elsewhere) for commands, branches, files and commits.
+- **Make it yours:** Light, dark or system theme, text size, diff options, your terminal app, and any keyboard shortcut. Export and import shortcuts.
+- **Stay up to date:** Headspace checks for new versions once a day and installs them on restart.
 
-The macOS and Windows builds aren't signed with a paid certificate yet, so the first launch
-needs one extra step:
+## Supported platforms
 
-- **macOS:** open Headspace once, then in **System Settings → Privacy & Security** choose
-  **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/Headspace.app`.
-- **Windows:** when SmartScreen says "Windows protected your PC", choose **More info**, then
-  **Run anyway**.
-- **Linux:** on Wayland with NVIDIA's driver, or from the AppImage, Headspace turns off
-  WebKitGTK's DMA-BUF renderer, which can leave the window blank there. If the window is
-  still blank or flickers, try `WEBKIT_DISABLE_COMPOSITING_MODE=1` or run it under X11 with
-  `GDK_BACKEND=x11`.
+| Platform                     | Release format                  |
+| ---------------------------- | ------------------------------- |
+| macOS 10.15+ (Intel)         | `.dmg`                          |
+| macOS 11+ (Apple silicon)    | `.dmg`                          |
+| Windows 10/11 (64-bit)       | `-setup.exe`, `.msi`            |
+| Linux (64-bit)               | `.deb`, `.rpm`, `.AppImage`     |
 
-## Development
+Headspace needs `git` installed: Git for Windows on Windows, and the Xcode command-line tools or another git on macOS.
 
-Install the platform's build tools (macOS: the Xcode command-line tools; Windows: the Visual
-Studio C++ build tools and WebView2, which Windows 11 has; Linux: see the
-[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), e.g. `libwebkit2gtk-4.1-dev`),
-git, [Rust](https://rustup.rs) 1.85 or later, and Node.js 20 or
-later with [pnpm](https://pnpm.io). Then run:
+## Download
+
+Get Headspace from [GitHub Releases](https://github.com/headspace-app/headspace/releases).
+
+### macOS
+
+Download `Headspace_<version>_aarch64.dmg` (Apple silicon) or `Headspace_<version>_x64.dmg` (Intel), open it, and drag **Headspace** to **Applications**.
+
+Headspace isn't signed with an Apple Developer ID yet, so macOS blocks it the first time you open it. Allow it once:
+
+- **macOS 15 (Sequoia) or later:** Open Headspace, then go to **System Settings → Privacy & Security** and click **Open Anyway** next to *"Headspace" was blocked*.
+- **macOS 14 or earlier:** Right-click Headspace in Applications, choose **Open**, then **Open** again.
+- **Any version, from Terminal:** `xattr -dr com.apple.quarantine /Applications/Headspace.app`
+
+After that Headspace opens normally, and new versions install by themselves.
+
+### Windows
+
+Download `Headspace_<version>_x64-setup.exe` and run it. It installs for your user account, so it doesn't need administrator rights. The `.msi` package is for managed installs. Headspace needs the Microsoft Edge WebView2 runtime: Windows 11 has it, and on Windows 10 the installer downloads it if it's missing.
+
+Headspace isn't code-signed yet, so Microsoft Defender SmartScreen may warn that it doesn't recognize the app. Click **More info**, then **Run anyway**. New versions install by themselves.
+
+### Linux
+
+Install `Headspace_<version>_amd64.deb` (Debian, Ubuntu) or `Headspace-<version>-1.x86_64.rpm` (Fedora, RHEL, openSUSE) with your package manager. Or make `Headspace_<version>_amd64.AppImage` executable (`chmod +x`) and run it. Each of them updates itself.
+
+On Wayland with NVIDIA's driver, or from the AppImage, Headspace turns off WebKitGTK's DMA-BUF renderer, which can leave the window blank there. If the window is still blank or flickers, try starting it with `WEBKIT_DISABLE_COMPOSITING_MODE=1`, or under X11 with `GDK_BACKEND=x11`.
+
+To check a download, compare it with the `SHA256SUMS` file on the release.
+
+## Build from source
+
+### Prerequisites
+
+- macOS with the Xcode command-line tools (`xcode-select --install`); Windows 10/11 with the [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) ("Desktop development with C++") and WebView2; or Linux with the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) (for example `libwebkit2gtk-4.1-dev`)
+- git
+- [Rust](https://rustup.rs) 1.85 or later
+- Node.js 20 or later with Corepack (`corepack enable`), which provides the pnpm version pinned in `package.json`
+
+### Run
 
 ```sh
 git clone https://github.com/headspace-app/headspace.git
@@ -47,8 +82,23 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for checks and project layout.
+`pnpm dev` starts the app with hot reload. To create a release build, run `pnpm build`. The installers for your platform are written to `target/release/bundle/`: the `.app` and `.dmg` on macOS, the `-setup.exe` and `.msi` on Windows, and the `.deb`, `.rpm` and `.AppImage` on Linux.
+
+### Test
+
+```sh
+cargo test --workspace                                  # Rust unit and integration tests
+cargo clippy --workspace --all-targets -- -D warnings   # Rust lints
+pnpm check                                              # TypeScript and Svelte checks
+pnpm test                                               # front-end unit tests
+```
+
+The Git tests create temporary repositories with your installed `git`. The hosting tests run against an in-process mock server, so none of them need network access or accounts.
+
+## How to contribute
+
+Bug reports, ideas, documentation and code contributions are welcome. Search [existing issues](https://github.com/headspace-app/headspace/issues) before opening a new one, and see [CONTRIBUTING.md](./CONTRIBUTING.md) for setup, project layout, checks and pull request guidance.
 
 ## License
 
-[GPL-3.0-only](LICENSE)
+Headspace is licensed under the [GNU General Public License v3.0](./LICENSE) (`GPL-3.0-only`).
