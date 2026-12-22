@@ -1,7 +1,7 @@
 <script lang="ts">
   // A branch, remote branch or tag label in the commit list and details. The current branch
   // (and a detached HEAD) is blue, other branches purple, remote branches orange, tags yellow.
-  // `solid` is the filled badge used in the commit list; otherwise a light outlined pill.
+  // `solid` is the tinted badge used in the commit list; otherwise a light outlined pill.
   import { Check, GitBranch, Tag } from '@lucide/svelte';
   import type { RefLabel } from '../ipc';
 
@@ -17,8 +17,12 @@
 </span>
 
 <style>
+  /* The tint and outline are layers of the ref's own color at low opacity (not
+     color-mix(), which some system webviews leave out when given variables). */
   .pill {
     --c: var(--ref-other);
+    position: relative;
+    isolation: isolate;
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -27,11 +31,26 @@
     height: 18px;
     padding: 0 6px;
     font-size: 11.5px;
-    color: color-mix(in srgb, var(--c) 80%, var(--fg));
-    background: color-mix(in srgb, var(--c) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+    color: var(--c);
     border-radius: 4px;
     box-sizing: border-box;
+  }
+  .pill::before,
+  .pill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .pill::before {
+    background: var(--c);
+    opacity: 0.16;
+  }
+  .pill::after {
+    border: 1px solid var(--c);
+    opacity: 0.45;
   }
   .branch {
     --c: var(--ref-other);
@@ -46,20 +65,23 @@
   .current {
     --c: var(--ref-branch);
   }
-  /* Filled badge: dark text on the light orange/yellow, white on the rest. */
+  /* Commit list: a soft wash of the ref's color with text in it, calm next to the commit
+     messages; no outline. The checked-out branch is a little stronger. */
   .solid {
     height: 19px;
     gap: 4px;
     padding: 0 7px;
     font-weight: 600;
-    color: #fff;
-    background: var(--c);
-    border: none;
     border-radius: 5px;
   }
-  .solid.remote,
-  .solid.tag {
-    color: #241a00;
+  .solid::before {
+    opacity: 0.2;
+  }
+  .solid::after {
+    display: none;
+  }
+  .solid.current::before {
+    opacity: 0.3;
   }
   .name {
     overflow: hidden;

@@ -50,14 +50,15 @@
   --ref-tag: #ca8a04;
   --ref-other: #7c3aed;
   /* Commit graph lanes, in order. */
-  --lane-0: #2f80ed;
-  --lane-1: #8b5cf6;
-  --lane-2: #f59e0b;
-  --lane-3: #22a559;
-  --lane-4: #e5484d;
-  --lane-5: #d6409f;
-  --lane-6: #12a594;
-  --lane-7: #a18072;
+  /* Graph lanes: muted, so the lines guide without shouting. */
+  --lane-0: #5582c9;
+  --lane-1: #8a78cc;
+  --lane-2: #c79a4e;
+  --lane-3: #4f9a6c;
+  --lane-4: #c46668;
+  --lane-5: #b86a96;
+  --lane-6: #3f968c;
+  --lane-7: #978076;
   --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Cantarell, Ubuntu, 'Noto Sans', 'DejaVu Sans', sans-serif;
   --font-mono: 'SF Mono', Menlo, Monaco, 'Cascadia Mono', Consolas, 'Ubuntu Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace;
   --row-height: 28px;
@@ -108,14 +109,14 @@
   --ref-remote: #e0a33a;
   --ref-tag: #d9b84a;
   --ref-other: #a78bfa;
-  --lane-0: #3b8cf6;
-  --lane-1: #a78bfa;
-  --lane-2: #f5a524;
-  --lane-3: #3cc26b;
-  --lane-4: #f2555a;
-  --lane-5: #f065b4;
-  --lane-6: #0ac5b3;
-  --lane-7: #bfa094;
+  --lane-0: #6b93cf;
+  --lane-1: #9a8bd0;
+  --lane-2: #c9a368;
+  --lane-3: #6aa982;
+  --lane-4: #c97c7e;
+  --lane-5: #c283a8;
+  --lane-6: #5ea69d;
+  --lane-7: #a8958c;
   --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Cantarell, Ubuntu, 'Noto Sans', 'DejaVu Sans', sans-serif;
   --font-mono: 'SF Mono', Menlo, Monaco, 'Cascadia Mono', Consolas, 'Ubuntu Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace;
   --row-height: 28px;

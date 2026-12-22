@@ -30,7 +30,7 @@
     void popup([...entries, 'separator', { label: 'Copy Path', action: () => void writeText(f.path) }]);
   }
 
-  let mode = $state<'tree' | 'list'>('list');
+  let mode = $state<'tree' | 'list'>('tree');
 
   const sameSignature = (a: Signature, b: Signature) => a.name === b.name && a.email === b.email && a.time === b.time;
   const totals = $derived(

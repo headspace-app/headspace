@@ -26,7 +26,7 @@
 
   let { repo }: { repo: RepoTab } = $props();
 
-  let mode = $state<'tree' | 'list'>('list');
+  let mode = $state<'tree' | 'list'>('tree');
   let column = $state(600);
 
   const untrackedCount = $derived(repo.status.unstaged.filter((f) => f.status === 'untracked').length);
