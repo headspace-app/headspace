@@ -147,7 +147,7 @@
             {/if}
           </div>
           <div class="main">
-            {#each row.refs as label (label.kind + label.name)}<RefPill {label} solid />{/each}
+            {#each row.refs as label (label.kind + label.name)}<RefPill {label} />{/each}
             <span class="subject" class:merge={row.parents.length > 1} title={row.summary}>{row.summary}</span>
           </div>
           <span class="author" title="{row.authorName} <{row.authorEmail}>"

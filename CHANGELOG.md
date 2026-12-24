@@ -4,6 +4,12 @@ All notable changes to Headspace are documented in this file.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Look
+
+- Branch and tag labels in the commit list look the same as in the commit details: a light tint with an outline in the label's color.
+
 ## [0.2.0] - 2026-12-22
 
 ### Branches
