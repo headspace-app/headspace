@@ -1,7 +1,8 @@
 <script lang="ts">
   // A repository tab's content: a row of view tabs (Commits, Branches, Pull Requests, File
-  // Tree, Contributors) and the commit search over the view, or Local Changes when the sidebar's Changes item is
-  // selected. Commits is the commit list over the commit pane (info and diff side by side).
+  // Tree, Contributors) and the commit search over the view, or Local Changes alone (no tabs)
+  // when the sidebar's Changes item is selected. Commits is the commit list over the commit
+  // pane (info and diff side by side).
   import { FolderTree } from '@lucide/svelte';
   import BranchesView from '../branches/BranchesView.svelte';
   import CommitSearch from './CommitSearch.svelte';
@@ -37,15 +38,18 @@
 </script>
 
 <div class="view">
-  <nav class="views">
-    <div class="segmented" role="tablist">
-      {#each views as v (v.id)}
-        <button role="tab" aria-selected={repo.view === v.id} class:on={repo.view === v.id} onclick={() => (repo.view = v.id)}>{v.label}</button>
-      {/each}
-    </div>
-    {#if repo.view === 'tree' && treeLabel}<span class="where mono">{treeLabel}</span>{/if}
-    <CommitSearch {repo} />
-  </nav>
+  <!-- Local Changes has the whole area to itself: no view tabs or commit search. -->
+  {#if repo.view !== 'changes'}
+    <nav class="views">
+      <div class="segmented" role="tablist">
+        {#each views as v (v.id)}
+          <button role="tab" aria-selected={repo.view === v.id} class:on={repo.view === v.id} onclick={() => (repo.view = v.id)}>{v.label}</button>
+        {/each}
+      </div>
+      {#if repo.view === 'tree' && treeLabel}<span class="where mono">{treeLabel}</span>{/if}
+      <CommitSearch {repo} />
+    </nav>
+  {/if}
 
   {#if repo.operation}<OperationBanner {repo} />{/if}
   {#if repo.notice}

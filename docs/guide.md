@@ -28,7 +28,7 @@ Headspace reads repositories with libgit2 and runs your installed `git` for ever
 
 ## The repository window
 
-- **Sidebar:** the repository and branch switcher at the top (click it to switch branches), then Local Changes, your local branches, remotes, tags, submodules and worktrees (and Git LFS locks when the repository uses them). Sections and folders fold away; `⌥⌘S` hides the whole sidebar, and the branch switcher moves to the toolbar.
+- **Sidebar:** the repository and branch switcher at the top (click it to switch branches), then Changes (your local changes, `⌘1`) and History (back to the views, `⌘2`), your local branches, remotes, tags, submodules and worktrees (and Git LFS locks when the repository uses them). Sections and folders fold away; `⌥⌘S` hides the whole sidebar, and the branch switcher moves to the toolbar.
 - **Toolbar** (above the views): Fetch, Pull, Push, Branch, Stash, Sync and Terminal, then Quick Launch and Preferences.
 - **Views:** Commits, Branches, Pull Requests, File Tree and Contributors, with the commit search at the end of the same row.
 
@@ -45,7 +45,7 @@ Headspace reads repositories with libgit2 and runs your installed `git` for ever
 
 ## Committing
 
-Open **Local Changes** at the top of the sidebar.
+Click **Changes** at the top of the sidebar. Local Changes takes the whole area; **History**, under it, goes back to the view you were on.
 
 - **Stage** whole files, folders, hunks or single lines. Select files and drag them between Unstaged and Staged, or use the buttons. In the diff, **Stage Hunk** or **Stage Lines** stages part of a file, and **Discard Hunk…** or **Discard Lines…** throws part away.
 - **Discard** changes with confirmation; untracked files are deleted.
@@ -151,6 +151,8 @@ Open with `⌘,`.
 | Move tab left / right | `⌥⇧←` / `⌥⇧→` | `Alt+Shift+←` / `Alt+Shift+→` |
 | Quick Launch | `⌘P` | `Ctrl+P` |
 | Search commits | `⌘F` | `Ctrl+F` |
+| Local Changes | `⌘1` | `Ctrl+1` |
+| History (back to the views) | `⌘2` | `Ctrl+2` |
 | Toggle sidebar | `⌥⌘S` | `Ctrl+Alt+S` |
 | Fetch | `⇧⌘F` | `Ctrl+Shift+F` |
 | Pull | `⇧⌘L` | `Ctrl+Shift+L` |

@@ -38,6 +38,8 @@ export const MENUS: CommandGroup[] = [
   {
     label: 'View',
     items: [
+      { id: 'show-changes', label: 'Local Changes', accelerator: 'CmdOrCtrl+1' },
+      { id: 'show-history', label: 'History', accelerator: 'CmdOrCtrl+2' },
       { id: 'quick-launch', label: 'Quick Launch…', accelerator: 'CmdOrCtrl+P' },
       { id: 'find', label: 'Search Commits…', accelerator: 'CmdOrCtrl+F' },
       { id: 'toggle-sidebar', label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+Alt+S' },

@@ -624,7 +624,7 @@ export function dropEntries(repo: RepoTab, src: DragBranch, dst: DragBranch): Me
   return out;
 }
 
-export function tagMenu(repo: RepoTab, name: string, oid: string) {
+export function tagMenu(repo: RepoTab, name: string, oid: string, at?: { x: number; y: number }) {
   const idle = !repo.busy;
   void popup([
     { label: `Check Out “${name}”…`, enabled: idle, action: () => void checkoutDetached(repo, `refs/tags/${name}`, `the tag “${name}”`) },
@@ -636,7 +636,7 @@ export function tagMenu(repo: RepoTab, name: string, oid: string) {
     'separator',
     { label: 'Copy Tag Name', action: () => void writeText(name) },
     { label: 'Copy Commit SHA', action: () => void writeText(oid) },
-  ]);
+  ], at);
 }
 
 export function remoteMenu(repo: RepoTab, r: RemoteRefs) {

@@ -51,14 +51,27 @@ export class RepoTab {
   /** Widest graph row in lanes. */
   maxWidth = $state(1);
   historyLoaded = $state(false);
-  view = $state<RepoView>('commits');
-  /** The toolbar search: filters the commit list (subject, author, SHA) and the sidebar's
-   *  branches, tags and stashes. */
+  #view = $state<RepoView>('commits');
+  #lastView = $state<Exclude<RepoView, 'changes'>>('commits');
+  /** What the content area shows: Local Changes or one of the view tabs. */
+  get view(): RepoView {
+    return this.#view;
+  }
+  set view(v: RepoView) {
+    this.#view = v;
+    if (v !== 'changes') this.#lastView = v;
+  }
+  /** The view tab last shown (where the sidebar's History item goes back to). */
+  get lastView() {
+    return this.#lastView;
+  }
+  /** The commit search: filters the commit list (subject, author name or email, SHA). */
   filter = $state('');
   /** Commit list rows matching `filter`, in list order; null when not filtering. */
   matches = $state<number[] | null>(null);
-  /** Incremented to focus the search field. */
-  searchFocus = $state(0);
+  /** Set (by ⌘F) to focus the search field; the field clears it once focused, so showing the
+   *  view tabs again later doesn't focus it again. */
+  searchFocus = $state(false);
   selectedIndex = $state<number | null>(null);
   /**
    * Commits selected together (Cmd/Ctrl-click, Shift-click), by row; empty when one commit

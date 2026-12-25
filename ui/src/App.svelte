@@ -57,10 +57,16 @@
     'open-repository': () => void chooseAndOpen(),
     'clone-repository': () => (cloneOpen = true),
     'toggle-sidebar': () => (sidebarVisible = !sidebarVisible),
+    'show-changes': () => {
+      if (repo) repo.view = 'changes';
+    },
+    'show-history': () => {
+      if (repo) repo.view = repo.lastView ?? 'commits';
+    },
     find: () => {
       if (!repo) return;
       repo.view = 'commits';
-      repo.searchFocus++;
+      repo.searchFocus = true;
     },
     settings: () => void openPreferences().catch((e) => (workspace.message = `Could not open Preferences: ${e}`)),
     'quick-launch': () => (quickOpen = true),

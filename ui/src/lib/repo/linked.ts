@@ -69,7 +69,7 @@ async function removeSubmodule(repo: RepoTab, s: Submodule) {
   if (ok) await repo.run(() => ipc.repoSubmoduleRemove(repo.id, s.path), true);
 }
 
-export function submoduleMenu(repo: RepoTab, s: Submodule) {
+export function submoduleMenu(repo: RepoTab, s: Submodule, at?: { x: number; y: number }) {
   const idle = !repo.busy;
   void popup([
     { label: 'Open', action: () => void openSubmodule(repo, s) },
@@ -86,7 +86,7 @@ export function submoduleMenu(repo: RepoTab, s: Submodule) {
     ...(s.url ? [{ label: 'Copy URL', action: () => void writeText(s.url!) }] : []),
     'separator',
     { label: 'Remove Submodule…', enabled: idle, action: () => void removeSubmodule(repo, s) },
-  ]);
+  ], at);
 }
 
 // ---- Worktrees
@@ -180,7 +180,7 @@ export async function openWorktree(repo: RepoTab, w: Worktree) {
   await workspace.openRepository(w.path);
 }
 
-export function worktreeMenu(repo: RepoTab, w: Worktree) {
+export function worktreeMenu(repo: RepoTab, w: Worktree, at?: { x: number; y: number }) {
   const idle = !repo.busy;
   void popup([
     { label: 'Open', enabled: !w.missing, action: () => void openWorktree(repo, w) },
@@ -193,7 +193,7 @@ export function worktreeMenu(repo: RepoTab, w: Worktree) {
     { label: 'Copy Path', action: () => void writeText(w.path) },
     'separator',
     { label: 'Remove Worktree…', enabled: idle && !w.missing && !w.locked, action: () => void removeWorktree(repo, w) },
-  ]);
+  ], at);
 }
 
 // ---- Git LFS
@@ -246,15 +246,15 @@ export function lfsLockEntries(repo: RepoTab, path: string): MenuEntry[] {
   return [{ label: `Break ${l.owner || 'Another User'}'s Lock…`, enabled: idle, action: () => void lfsSetLock(repo, path, false, true) }];
 }
 
-export function lfsLockMenu(repo: RepoTab, l: LfsLock) {
-  void popup([...lfsLockEntries(repo, l.path), 'separator', { label: 'Copy Path', action: () => void writeText(l.path) }]);
+export function lfsLockMenu(repo: RepoTab, l: LfsLock, at?: { x: number; y: number }) {
+  void popup([...lfsLockEntries(repo, l.path), 'separator', { label: 'Copy Path', action: () => void writeText(l.path) }], at);
 }
 
-export function lfsPatternMenu(repo: RepoTab, pattern: string) {
+export function lfsPatternMenu(repo: RepoTab, pattern: string, at?: { x: number; y: number }) {
   void popup([
     { label: 'Untrack…', enabled: !repo.busy, action: () => void lfsUntrack(repo, pattern) },
     { label: 'Copy Pattern', action: () => void writeText(pattern) },
-  ]);
+  ], at);
 }
 
 export function lfsMenu(repo: RepoTab, at?: { x: number; y: number }) {

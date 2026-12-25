@@ -10,10 +10,12 @@
   let { repo }: { repo: RepoTab } = $props();
   let input = $state<HTMLInputElement>();
 
+  // ⌘F asks once; the request waits if the field isn't shown yet (Local Changes hides it).
   $effect(() => {
-    if (repo.searchFocus) {
-      input?.focus();
-      input?.select();
+    if (repo.searchFocus && input) {
+      input.focus();
+      input.select();
+      repo.searchFocus = false;
     }
   });
 

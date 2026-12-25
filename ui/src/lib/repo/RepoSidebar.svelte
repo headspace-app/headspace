@@ -13,6 +13,7 @@
     Folder,
     FolderOpen,
     GitBranch,
+    History,
     Cloud,
     Ellipsis,
     HardDrive,
@@ -24,6 +25,8 @@
     Workflow,
   } from '@lucide/svelte';
   import type { Component, Snippet } from 'svelte';
+  import { withShortcut } from '../accelerator';
+  import { acceleratorOf } from '../commands';
   import { SvelteSet } from 'svelte/reactivity';
   import type { BranchRef, PullSummary, RemoteBranch, Stash } from '../ipc';
   import { relativeTime } from '../format';
@@ -34,6 +37,19 @@
   import * as actions from './actions';
   import * as linked from './linked';
   import type { RepoTab } from './repo.svelte';
+
+  type At = { x: number; y: number };
+  interface ItemOpts {
+    current?: boolean;
+    hint?: string;
+    pull?: PullSummary | null;
+    title?: string;
+    onclick?: () => void;
+    oncontext?: () => void;
+    ondblclick?: () => void;
+    /** Opens the item's menu (at a point, or at the pointer); adds the ⋯ button. */
+    menu?: (at?: At) => void;
+  }
 
   let { repo }: { repo: RepoTab } = $props();
 
@@ -91,7 +107,7 @@
   const sectionOpen = (key: string) => !closedSections.has(key);
   const folderOpen = (key: string) => !closedFolders.has(key);
 
-  function stashMenu(s: Stash) {
+  function stashMenu(s: Stash, at?: { x: number; y: number }) {
     void popup([
       { label: 'Apply Stash', action: () => void repo.stashApply(s, false) },
       { label: 'Pop Stash', action: () => void repo.stashApply(s, true) },
@@ -102,7 +118,7 @@
           if (await confirmDanger(`Delete the stash “${s.message}”? This can't be undone.`, 'Delete')) await repo.stashDrop(s);
         },
       },
-    ]);
+    ], at);
   }
 
   // ---- Dragging a branch onto another (pointer events: HTML drag and drop is taken over by
@@ -184,7 +200,21 @@
   </div>
 {/snippet}
 
-{#snippet item(depth: number, icon: Component, label: string, oid: string | null, opts: { current?: boolean; hint?: string; pull?: PullSummary | null; title?: string; onclick?: () => void; oncontext?: () => void; ondblclick?: () => void })}
+<!-- An item with a menu: the ⋯ button on hover opens the same menu as a right-click. Branches
+     use branchRow, which adds dragging. -->
+{#snippet item(depth: number, icon: Component, label: string, oid: string | null, opts: ItemOpts)}
+  {#if opts.menu}
+    {@const menu = opts.menu}
+    <div class="row" role="presentation">
+      {@render itemButton(depth, icon, label, oid, { ...opts, oncontext: opts.oncontext ?? (() => menu()) })}
+      <button class="more" title="Actions" aria-label="Actions for {label}" onclick={(e) => menuAt(e, (at) => menu(at))}><Ellipsis size={14} strokeWidth={1.7} /></button>
+    </div>
+  {:else}
+    {@render itemButton(depth, icon, label, oid, opts)}
+  {/if}
+{/snippet}
+
+{#snippet itemButton(depth: number, icon: Component, label: string, oid: string | null, opts: ItemOpts)}
   {@const Icon = icon}
   <button
     class="item"
@@ -222,7 +252,7 @@
     onpointerdown={(e) => dragStart(e, ref, opts.drag)}
     onclickcapture={(e) => swallowClick && (e.stopPropagation(), e.preventDefault())}
   >
-    {@render item(depth, repo.isPinned(ref) ? Pin : GitBranch, label, oid, {
+    {@render itemButton(depth, repo.isPinned(ref) ? Pin : GitBranch, label, oid, {
       current: opts.current,
       hint: [opts.hint, hidden ? 'hidden' : ''].filter(Boolean).join(' · '),
       pull: opts.pull,
@@ -234,7 +264,7 @@
       oncontext: () => opts.menu(),
       ondblclick: opts.ondblclick,
     })}
-    <button class="more" title="Actions" onclick={(e) => menuAt(e, (at) => opts.menu(at))}><Ellipsis size={14} strokeWidth={1.7} /></button>
+    <button class="more" title="Actions" aria-label="Actions for {label}" onclick={(e) => menuAt(e, (at) => opts.menu(at))}><Ellipsis size={14} strokeWidth={1.7} /></button>
   </div>
 {/snippet}
 
@@ -298,10 +328,25 @@
 
 <div class="repo-sidebar" class:dragging={drag?.moved}>
   {#snippet workingBody()}
-    <button class="item" class:selected={repo.view === 'changes'} onclick={() => (repo.view = 'changes')}>
+    <button
+      class="item"
+      class:selected={repo.view === 'changes'}
+      title={withShortcut('Local Changes', acceleratorOf('show-changes'))}
+      onclick={() => (repo.view = 'changes')}
+    >
       <FileDiff size={14} strokeWidth={1.7} />
       <span class="label">Changes{#if repo.changeCount} ({repo.changeCount.toLocaleString()} {repo.changeCount === 1 ? 'file' : 'files'}){/if}</span>
       {#if repo.changeCount}<span class="badge">{repo.changeCount.toLocaleString()}</span>{/if}
+    </button>
+    <!-- Back from Local Changes to the view tabs (Commits, Branches, …), at the last one shown. -->
+    <button
+      class="item"
+      class:selected={repo.view !== 'changes'}
+      title={withShortcut('History', acceleratorOf('show-history'))}
+      onclick={() => (repo.view = repo.lastView ?? 'commits')}
+    >
+      <History size={14} strokeWidth={1.7} />
+      <span class="label">History</span>
     </button>
   {/snippet}
   {@render section('working', 'Working Copy', repo.changeCount, workingBody)}
@@ -355,7 +400,7 @@
 
   {#if tags.length}
     {#snippet tagBody()}
-      {#each tags as t (t.name)}{@render item(0, Tag, t.name, t.oid, { oncontext: () => actions.tagMenu(repo, t.name, t.oid) })}{/each}
+      {#each tags as t (t.name)}{@render item(0, Tag, t.name, t.oid, { menu: (at) => actions.tagMenu(repo, t.name, t.oid, at) })}{/each}
     {/snippet}
     {@render section('tags', 'Tags', tags.length, tagBody)}
   {/if}
@@ -365,7 +410,7 @@
       {#each stashes as s (s.oid)}{@render item(0, Archive, `Stash @{${s.index}}: ${s.message}`, s.oid, {
         title: `stash@{${s.index}}: ${s.message}`,
         onclick: () => void repo.showCommit(s.oid),
-        oncontext: () => stashMenu(s),
+        menu: (at) => stashMenu(s, at),
       })}{/each}
     {/snippet}
     {@render section('stashes', 'Stashes', stashes.length, stashBody)}
@@ -378,7 +423,7 @@
         title: `${s.path}: ${linked.SUBMODULE_TITLES[s.state]}. Double-click to open.`,
         ondblclick: () => void linked.openSubmodule(repo, s),
         onclick: () => {},
-        oncontext: () => linked.submoduleMenu(repo, s),
+        menu: (at) => linked.submoduleMenu(repo, s, at),
       })}
     {:else}
       {@render item(0, CirclePlus, 'Add Submodule…', null, { onclick: () => void linked.addSubmodule(repo) })}
@@ -396,7 +441,7 @@
         title: `${w.path}${w.missing ? ' (folder missing)' : ''}. Double-click to open.`,
         ondblclick: () => void linked.openWorktree(repo, w),
         onclick: () => {},
-        oncontext: () => linked.worktreeMenu(repo, w),
+        menu: (at) => linked.worktreeMenu(repo, w, at),
       })}
     {:else}
       {@render item(0, CirclePlus, 'Add Worktree…', null, { onclick: () => void linked.addWorktree(repo) })}
@@ -410,14 +455,14 @@
   {#if lfsPatterns.length || lfsLocks.length}
     {#snippet lfsBody()}
       {#each lfsPatterns as p (p)}
-        {@render item(0, HardDrive, p, null, { title: `${p}: stored with Git LFS`, onclick: () => {}, oncontext: () => linked.lfsPatternMenu(repo, p) })}
+        {@render item(0, HardDrive, p, null, { title: `${p}: stored with Git LFS`, onclick: () => {}, menu: (at) => linked.lfsPatternMenu(repo, p, at) })}
       {/each}
       {#each lfsLocks as l (l.id)}
         {@render item(0, Lock, l.path, null, {
           hint: l.mine ? 'you' : l.owner,
           title: `${l.path}: locked by ${l.mine ? 'you' : l.owner || 'someone'}${l.lockedAt ? `, ${relativeTime(l.lockedAt)}` : ''}`,
           onclick: () => {},
-          oncontext: () => linked.lfsLockMenu(repo, l),
+          menu: (at) => linked.lfsLockMenu(repo, l, at),
         })}
       {/each}
     {/snippet}
@@ -550,17 +595,22 @@
   .row.dim .item :global(svg) {
     opacity: 0.5;
   }
+  /* Centered on the row with margins, not a half-pixel transform. */
   .more {
     position: absolute;
-    top: 50%;
+    inset-block: 0;
     right: 4px;
     display: none;
-    padding: 3px;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-block: auto;
+    padding: 0;
     color: var(--fg-muted);
     background: var(--bg-hover);
     border: none;
     border-radius: 5px;
-    transform: translateY(-50%);
   }
   .more:hover {
     color: var(--fg);

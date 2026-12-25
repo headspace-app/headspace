@@ -13,6 +13,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 ### Layout
 
 - The branch switcher moved to the top of the sidebar, in one header row with the toolbar; the line between the sidebar and the content starts below it. With the sidebar hidden, a compact switcher sits at the start of the toolbar, and Repository Manager tabs show "No repository".
+- Local Changes takes the whole area: the view tabs and the commit search are hidden there. A new **History** item under Changes in the sidebar goes back to the view you were on. ⌘1 / Ctrl+1 opens Local Changes and ⌘2 / Ctrl+2 goes back to History (both in the View menu).
+- Tags, stashes, submodules, worktrees and Git LFS items show the same ⋯ button on hover as branches, opening their menu; the button is now centered on its row.
 - Discard All, Stage All and Unstage All stay visible in narrow columns: they turn into icon buttons when there isn't room for their labels.
 
 ### Fixes
