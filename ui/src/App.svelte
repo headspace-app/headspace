@@ -185,6 +185,7 @@
   <TabBar {tabs} onclose={(id) => workspace.closeTab(id)} onchange={() => workspace.persist()} onmenu={appMenu} />
   <Toolbar
     {repo}
+    sidebarWidth={sidebarVisible ? panes.sidebar : null}
     onQuickLaunch={() => runCommand(handlers, 'quick-launch')}
     onSettings={() => runCommand(handlers, 'settings')}
     onStash={() => (stashOpen = true)}
@@ -216,12 +217,10 @@
     <main class="content">
       {#if repo}
         {#key repo}<RepoView {repo} />{/key}
+      {:else if workspace.selected}
+        {#key workspace.selected}<RepoSummaryView path={workspace.selected} />{/key}
       {:else}
-        {#if workspace.selected}
-          {#key workspace.selected}<RepoSummaryView path={workspace.selected} />{/key}
-        {:else}
-          <Welcome onclone={() => (cloneOpen = true)} />
-        {/if}
+        <Welcome onclone={() => (cloneOpen = true)} />
       {/if}
     </main>
   </div>

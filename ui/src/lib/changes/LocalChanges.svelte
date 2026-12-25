@@ -22,7 +22,7 @@
   import ConflictPanel from './ConflictPanel.svelte';
   import { discardMessage, ignorePatterns, pickAfterChange } from './changes';
   import { changesPrefs, setShowUntracked } from './prefs.svelte';
-  import { Eye, EyeOff, TriangleAlert } from '@lucide/svelte';
+  import { Eye, EyeOff, Minus, Plus, Trash2, TriangleAlert } from '@lucide/svelte';
 
   let { repo }: { repo: RepoTab } = $props();
 
@@ -203,21 +203,31 @@
         <span class="title">Unstaged Files</span>
         <span class="count">{unstaged.length.toLocaleString()}</span>
         {#if !changesPrefs.showUntracked && untrackedCount}
-          <span class="count" title="Untracked files are hidden">+{untrackedCount.toLocaleString()} untracked</span>
+          <span class="count untracked" title="{untrackedCount.toLocaleString()} untracked files are hidden">+{untrackedCount.toLocaleString()} untracked</span>
         {/if}
         <span class="grow"></span>
         <button
           class="icon-toggle"
           class:off={!changesPrefs.showUntracked}
-          title={changesPrefs.showUntracked ? 'Hide Untracked Files' : 'Show Untracked Files'}
+          title={changesPrefs.showUntracked ? 'Hide Untracked Files' : `Show Untracked Files${untrackedCount ? ` (${untrackedCount.toLocaleString()} hidden)` : ''}`}
           aria-pressed={!changesPrefs.showUntracked}
           onclick={() => setShowUntracked(!changesPrefs.showUntracked)}
           >{#if changesPrefs.showUntracked}<Eye size={14} strokeWidth={1.7} />{:else}<EyeOff size={14} strokeWidth={1.7} />{/if}</button
         >
         <ViewToggle bind:mode />
-        <button class="btn small" disabled={!unstaged.length || repo.busy} onclick={() => discard(unstaged.filter((f) => f.status !== 'conflicted'))} title="Discard all unstaged changes">Discard All…</button>
-        <button class="btn small" disabled={!unstaged.length || repo.busy} onclick={() => repo.stage(paths(unstaged.filter((f) => f.status !== 'conflicted')))}
-          title="Stage every file except unresolved conflicts">Stage All</button
+        <button
+          class="btn small all"
+          disabled={!unstaged.length || repo.busy}
+          onclick={() => discard(unstaged.filter((f) => f.status !== 'conflicted'))}
+          aria-label="Discard All…"
+          title="Discard all unstaged changes"><Trash2 size={13} strokeWidth={1.8} /><span class="label">Discard All…</span></button
+        >
+        <button
+          class="btn small all"
+          disabled={!unstaged.length || repo.busy}
+          onclick={() => repo.stage(paths(unstaged.filter((f) => f.status !== 'conflicted')))}
+          aria-label="Stage All"
+          title="Stage every file except unresolved conflicts"><Plus size={13} strokeWidth={1.8} /><span class="label">Stage All</span></button
         >
       </div>
       <div class="files">
@@ -232,11 +242,17 @@
       onchange={(s) => setPane('unstagedShare', Math.min(0.9, Math.max(0.1, s / Math.max(1, column))))}
     />
     <section style:flex="{1 - panes.unstagedShare} 1 0" data-drop="staged" class:drop={drag?.over === 'staged'}>
-      <div class="head">
+      <div class="head short">
         <span class="title">Staged Files</span>
         <span class="count">{staged.length.toLocaleString()}</span>
         <span class="grow"></span>
-        <button class="btn small" disabled={!staged.length || repo.busy} onclick={() => repo.unstage(paths(staged))}>Unstage All</button>
+        <button
+          class="btn small all"
+          disabled={!staged.length || repo.busy}
+          onclick={() => repo.unstage(paths(staged))}
+          aria-label="Unstage All"
+          title="Unstage every file"><Minus size={13} strokeWidth={1.8} /><span class="label">Unstage All</span></button
+        >
       </div>
       <div class="files">
         {#if staged.length}{@render list(staged, true)}{:else}<p class="empty">Stage files to commit them</p>{/if}
@@ -348,9 +364,48 @@
     padding: 0 6px 0 12px;
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
+    /* The buttons below fit the column: icons only when it's narrow, with labels when there's room. */
+    container-type: inline-size;
   }
   .title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-weight: 600;
+  }
+  .all {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 6px;
+  }
+  .all :global(svg) {
+    flex: none;
+  }
+  /* Narrow by default (also where container queries aren't supported): icon only, and the
+     hidden-untracked note is left to its tooltip on the eye button. */
+  .all .label,
+  .untracked {
+    display: none;
+  }
+  /* Staged Files has one button, so its label fits much sooner. */
+  @container (min-width: 230px) {
+    .short .all {
+      padding: 0 8px 0 6px;
+    }
+    .short .all .label {
+      display: inline;
+    }
+  }
+  @container (min-width: 440px) {
+    .all {
+      padding: 0 8px 0 6px;
+    }
+    .all .label,
+    .untracked {
+      display: inline;
+    }
   }
   .count {
     color: var(--fg-muted);

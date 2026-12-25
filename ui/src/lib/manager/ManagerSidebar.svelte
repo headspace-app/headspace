@@ -293,6 +293,8 @@
     width: 100%;
     height: var(--row-height);
     padding: 0 8px 0 12px;
+    /* Account rows are divs: keep their padding inside the width, as buttons do. */
+    box-sizing: border-box;
     font: inherit;
     color: var(--fg);
     text-align: left;
@@ -387,6 +389,18 @@
     margin-left: auto;
     font-size: 11.5px;
     color: var(--fg-faint);
+  }
+  /* The login keeps its room; a long server name shortens first. */
+  .static .name {
+    flex: none;
+    max-width: 60%;
+  }
+  .host {
+    min-width: 0;
+    padding-left: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .action {
     color: var(--fg-muted);

@@ -10,6 +10,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 - Drag a tab to reorder it: a marker shows where it lands, and Esc cancels. Alt+Shift+Left/Right moves the focused tab, and a tab's right-click menu has Move Left, Move Right and Close Tab. The order is saved with the workspace.
 
+### Layout
+
+- The branch switcher moved to the top of the sidebar, in one header row with the toolbar; the line between the sidebar and the content starts below it. With the sidebar hidden, a compact switcher sits at the start of the toolbar, and Repository Manager tabs show "No repository".
+- Discard All, Stage All and Unstage All stay visible in narrow columns: they turn into icon buttons when there isn't room for their labels.
+
+### Fixes
+
+- Account rows in the Repository Manager's Services section no longer run past the sidebar's edge; a long server name is shortened instead.
+
 ### Search
 
 - The commit search moved from the toolbar to the end of the view tabs row (Commits, Branches, …). It now searches commits only: it no longer hides branches, tags and other items in the sidebar or the Branches view.

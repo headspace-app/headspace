@@ -2,8 +2,9 @@
   import { withShortcut } from '../accelerator';
   import { updates } from '../updates.svelte';
   import { acceleratorOf } from '../commands';
-  // Main toolbar, one row: branch switcher, git actions, progress, settings. The commit search
-  // is in the repository view, next to its tabs.
+  // Main toolbar, one row across the window: the branch switcher (over the sidebar, or compact
+  // when the sidebar is hidden), then git actions, progress, Quick Launch and settings. The
+  // commit search is next to the view tabs.
   // Everything repository-related is disabled on a Repository Manager tab and while a git
   // operation runs.
   import {
@@ -11,11 +12,8 @@
     ArrowDown,
     ArrowDownUp,
     ArrowUp,
-    ChevronsUpDown,
     CircleArrowDown,
     Command,
-    Database,
-    GitBranch,
     LoaderCircle,
     Plus,
     RefreshCw,
@@ -25,45 +23,18 @@
   import type { Component } from 'svelte';
   import type { RepoTab } from '../repo/repo.svelte';
   import * as actions from '../repo/actions';
-  import { popup, type MenuEntry } from '../ui/menu';
+  import BranchSwitcher from './BranchSwitcher.svelte';
 
   interface Props {
     repo: RepoTab | null;
     onQuickLaunch: () => void;
     onSettings: () => void;
     onStash: () => void;
+    /** The sidebar's width while it shows; the branch switcher then sits above it, and the
+     *  actions start where the content does. Null: no sidebar, a compact switcher. */
+    sidebarWidth: number | null;
   }
-  let { repo, onQuickLaunch, onSettings, onStash }: Props = $props();
-
-  const branch = $derived.by(() => {
-    if (!repo) return null;
-    const h = repo.info.head;
-    if (h.unborn) return `${h.branch ?? 'main'} (no commits)`;
-    if (h.detached) return `detached ${h.oid?.slice(0, 7) ?? ''}`;
-    return h.branch ?? '';
-  });
-  const counts = $derived.by(() => {
-    if (!repo) return '';
-    const h = repo.info.head;
-    return [h.ahead ? `${h.ahead}↑` : '', h.behind ? `${h.behind}↓` : ''].filter(Boolean).join(' ');
-  });
-  const inProgress = $derived(repo && repo.info.state !== 'clean' ? `${repo.info.state} in progress` : null);
-
-  /** Local branches; picking one switches to it (offering to stash local changes in the way). */
-  function switcher() {
-    if (!repo) return;
-    const r = repo;
-    const branches = r.refs?.branches ?? [];
-    const entries: MenuEntry[] = branches.length
-      ? branches.map((b) => ({
-          label: `${b.isHead ? '✓ ' : '    '}${b.name}`,
-          enabled: !b.isHead && !r.busy,
-          action: () => void actions.checkout(r, b.name),
-        }))
-      : [{ label: 'No branches yet', action: () => {}, enabled: false }];
-    entries.push('separator', { label: 'New Branch…', enabled: !r.busy && !r.info.head.unborn, action: () => void actions.newBranch(r) });
-    void popup(entries);
-  }
+  let { repo, onQuickLaunch, onSettings, onStash, sidebarWidth }: Props = $props();
 
   const idle = $derived(!!repo && !repo.busy);
   const run = (f: (r: RepoTab) => unknown) => () => repo && void f(repo);
@@ -77,24 +48,12 @@
 {/snippet}
 
 <header class="toolbar" data-tauri-drag-region>
-  <button
-    class="switcher"
-    onclick={switcher}
-    disabled={!repo}
-    title={repo ? `Switch branch${inProgress ? ` — ${inProgress}` : ''}` : 'Open a repository to switch branches'}
-  >
-    <Database size={14} strokeWidth={1.8} />
-    {#if repo}
-      <span class="repo-name">{repo.info.name}</span>
-      <span class="sep">/</span>
-      <span class="branch-name"><GitBranch size={12} strokeWidth={2} />{branch}</span>
-      {#if counts}<span class="counts">{counts}</span>{/if}
-      {#if inProgress}<span class="state">{inProgress}</span>{/if}
-    {:else}
-      <span class="repo-name muted">No repository</span>
-    {/if}
-    <ChevronsUpDown size={13} class="chev" />
-  </button>
+  {#if sidebarWidth !== null}
+    <!-- Over the sidebar: as wide as it (plus its one-pixel divider), less the toolbar's padding and gap, so the actions line up with the content. -->
+    <div class="lead" style:width="{sidebarWidth - 3}px"><BranchSwitcher {repo} /></div>
+  {:else}
+    <BranchSwitcher {repo} compact />
+  {/if}
 
   <div class="actions" data-tauri-drag-region>
     {@render action(RefreshCw, 'Fetch', { onclick: run(actions.fetchDialog), title: 'Fetch from remotes' })}
@@ -138,66 +97,11 @@
     border-bottom: 1px solid var(--border);
     box-sizing: border-box;
   }
-  .switcher {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 380px;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: 30px;
-    padding: 0 10px;
-    font: inherit;
-    color: var(--fg);
-    background: var(--bg-chip);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    white-space: nowrap;
-  }
-  .switcher:hover:not(:disabled) {
-    border-color: var(--border-strong);
-  }
-  .switcher:disabled {
-    opacity: 0.6;
-  }
-  .switcher :global(svg) {
+  .lead {
     flex: none;
-    color: var(--fg-muted);
-  }
-  .repo-name {
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .sep {
-    color: var(--fg-faint);
-  }
-  .branch-name {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
     min-width: 0;
-    color: var(--fg-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .counts,
-  .state {
-    font-size: 11px;
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-variant-numeric: tabular-nums;
-  }
-  .counts {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-  }
-  .state {
-    color: var(--status-conflict);
-    background: color-mix(in srgb, var(--status-conflict) 16%, transparent);
-  }
-  .muted {
-    color: var(--fg-muted);
+    display: flex;
+    margin-inline-start: -6px;
   }
   .actions {
     display: flex;

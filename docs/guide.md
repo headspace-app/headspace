@@ -28,8 +28,8 @@ Headspace reads repositories with libgit2 and runs your installed `git` for ever
 
 ## The repository window
 
-- **Toolbar:** the repository and branch switcher, then Fetch, Pull, Push, Branch, Stash, Sync and Terminal, and Quick Launch.
-- **Sidebar:** Local Changes, then your local branches, remotes, tags, submodules and worktrees (and Git LFS locks when the repository uses them). Sections and folders fold away; `⌥⌘S` hides the whole sidebar.
+- **Sidebar:** the repository and branch switcher at the top (click it to switch branches), then Local Changes, your local branches, remotes, tags, submodules and worktrees (and Git LFS locks when the repository uses them). Sections and folders fold away; `⌥⌘S` hides the whole sidebar, and the branch switcher moves to the toolbar.
+- **Toolbar** (above the views): Fetch, Pull, Push, Branch, Stash, Sync and Terminal, then Quick Launch and Preferences.
 - **Views:** Commits, Branches, Pull Requests, File Tree and Contributors, with the commit search at the end of the same row.
 
 ## History
