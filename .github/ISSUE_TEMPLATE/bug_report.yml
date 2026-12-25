@@ -1,0 +1,111 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Headspace
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Before submitting:
+        - Check that you're on the [latest release](https://github.com/headspace-app/headspace/releases/latest).
+        - For **security issues**, don't open an issue here: report them privately as described in [`SECURITY.md`](https://github.com/headspace-app/headspace/blob/main/SECURITY.md).
+        - See [`docs/report-a-bug.md`](https://github.com/headspace-app/headspace/blob/main/docs/report-a-bug.md) for capturing debug logs (`HEADSPACE_LOG=debug`) and common fixes.
+
+  - type: input
+    id: version
+    attributes:
+      label: Headspace version
+      description: Shown in Preferences → General
+      placeholder: e.g. 0.2.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Windows 11 (64-bit)
+        - Windows 10 (64-bit)
+        - Linux (.deb)
+        - Linux (.rpm)
+        - Linux (AppImage)
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: OS version
+      placeholder: e.g. macOS 15.2, Windows 11 24H2, Ubuntu 24.04 (Wayland)
+    validations:
+      required: false
+
+  - type: input
+    id: git_version
+    attributes:
+      label: git version
+      description: The output of `git --version`
+      placeholder: e.g. git version 2.47.1
+    validations:
+      required: false
+
+  - type: dropdown
+    id: hosting
+    attributes:
+      label: Hosting service (if it's about accounts or pull requests)
+      options:
+        - Not related
+        - GitHub
+        - GitHub Enterprise
+        - GitLab.com
+        - Self-managed GitLab
+        - Bitbucket Cloud
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we make it happen? Mention anything special about the repository (size, submodules, Git LFS, worktrees, file names).
+      placeholder: |
+        1. Open a repository with ...
+        2. Click ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include any error message.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste relevant logs (from HEADSPACE_LOG=debug) or attach screenshots. Remove tokens, passwords, private repository and server names first.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed tokens, passwords, and private repository, server and file names from any logs or screenshots.
+          required: true

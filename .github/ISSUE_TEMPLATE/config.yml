@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/headspace-app/headspace/security/advisories/new
+    about: Please report security problems privately. Don't open a public issue.
+  - name: User Guide & Documentation
+    url: https://github.com/headspace-app/headspace/blob/main/docs/README.md
+    about: Check the User Guide, Install Guide and troubleshooting tips first.

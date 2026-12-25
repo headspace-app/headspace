@@ -4,6 +4,5 @@ node_modules/
 /src-tauri/gen/
 .DS_Store
 /dist/
-# Local only: the maintainer's notes (remaining work; how to set up keys and publish releases).
+# Local only: the maintainer's notes on remaining work.
 PLAN.md
-RELEASING.md

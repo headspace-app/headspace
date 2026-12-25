@@ -42,10 +42,23 @@ pnpm test
   - `config`: paths, settings and remembered state.
   - `git`: reading repositories with libgit2 and running `git` for changes.
   - `graph`: the commit graph layout.
+  - `hosting`: GitHub, GitLab and Bitbucket clients (pull requests, reviews, checks).
+  - `secrets`: the system password store for account tokens.
 - `scripts/make-big-repo.py <dir>` builds a 100,000-commit repository for performance checks;
   time it with `cargo run --release -p headspace-git --example bench_history -- <dir>`.
 - `ui/`: the Svelte interface (`ui/src/lib/` holds stores, components and tests).
-- `scripts/`: release helpers (`set-version.mjs`).
+- `scripts/`: release helpers (`set-version.mjs`, `release-notes.mjs`, `latest-json.mjs`,
+  `release-files.mjs`); see [RELEASING.md](RELEASING.md).
+- `docs/`: the [User Guide](docs/guide.md), [Install Guide](docs/install.md),
+  [Report a Bug](docs/report-a-bug.md) and [architecture decisions](docs/adr/README.md).
+
+## Pull requests
+
+Keep a pull request to one change, describe what it does and why, and fill in the checklist in
+the template. Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for anything users
+will notice, and update the docs when behavior changes. Please follow the
+[Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as described in
+[SECURITY.md](SECURITY.md).
 
 ## License
 

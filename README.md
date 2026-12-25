@@ -5,6 +5,24 @@
 <h1 align="center">Headspace</h1>
 <h3 align="center">A fast, friendly Git client for the desktop.<br />See your history, shape your commits, and work with your team's pull requests.</h3>
 
+<p align="center">
+  <a href="#download">Install</a> ·
+  <a href="#highlights">Highlights</a> ·
+  <a href="#how-to-contribute">Contribute</a> ·
+  <a href="#documentation">Docs</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/headspace-app/headspace/releases"><img src="https://img.shields.io/github/v/release/headspace-app/headspace?style=flat-square&color=2563eb" alt="Latest release" /></a>
+  <a href="https://github.com/headspace-app/headspace/releases"><img src="https://img.shields.io/github/downloads/headspace-app/headspace/total?style=flat-square&color=2563eb" alt="Total downloads" /></a>
+  <a href="https://github.com/headspace-app/headspace/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/headspace-app/headspace/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
+  <a href="https://github.com/headspace-app/headspace/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/headspace-app/headspace/release.yml?style=flat-square&label=release%20build" alt="Release build status" /></a>
+  <a href="https://github.com/headspace-app/headspace/stargazers"><img src="https://img.shields.io/github/stars/headspace-app/headspace?style=flat-square&color=2563eb" alt="GitHub stars" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-2563eb?style=flat-square" alt="License: GPL-3.0-only" /></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-2563eb?style=flat-square" alt="Platform: macOS, Windows and Linux" />
+  <img src="https://img.shields.io/badge/Rust-2024-2563eb?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024 edition" />
+</p>
+
 ## About
 
 Headspace is a free, open-source Git client for macOS, Windows and Linux, built with Rust, Tauri and Svelte.
@@ -95,9 +113,22 @@ pnpm test                                               # front-end unit tests
 
 The Git tests create temporary repositories with your installed `git`. The hosting tests run against an in-process mock server, so none of them need network access or accounts.
 
+## Documentation
+
+| Document | Description |
+| --- | --- |
+| [User Guide](./docs/guide.md) | Repositories, history, committing, branches, rebasing, conflicts, pull requests, LFS and Git flow, workspaces, preferences and shortcuts |
+| [Install Guide](./docs/install.md) | macOS, Windows and Linux installation, opening an unsigned app, checksums, updates and uninstalling |
+| [Report a Bug](./docs/report-a-bug.md) | What to include, debug logs (`HEADSPACE_LOG=debug`), removing private details, and common fixes |
+| [Releases & Changelog](./CHANGELOG.md) | Version history and release notes ([releasing guide](./RELEASING.md)) |
+| [Security Policy](./SECURITY.md) | How to report a vulnerability privately and how Headspace protects your data |
+| [Contributing](./CONTRIBUTING.md) | Development setup, project layout, checks and pull request guidelines |
+| [Code of Conduct](./CODE_OF_CONDUCT.md) | Community standards and reporting |
+| [ADRs](./docs/adr/README.md) | Architecture decision records |
+
 ## How to contribute
 
-Bug reports, ideas, documentation and code contributions are welcome. Search [existing issues](https://github.com/headspace-app/headspace/issues) before opening a new one, and see [CONTRIBUTING.md](./CONTRIBUTING.md) for setup, project layout, checks and pull request guidance.
+Bug reports, ideas, documentation and code contributions are welcome. Search [existing issues](https://github.com/headspace-app/headspace/issues) before opening a new one, read [Report a Bug](./docs/report-a-bug.md) for logs and tips on removing private details, and see [CONTRIBUTING.md](./CONTRIBUTING.md) for setup, project layout, checks and pull request guidance.
 
 ## License
 
