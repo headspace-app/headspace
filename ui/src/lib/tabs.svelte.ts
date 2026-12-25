@@ -39,6 +39,16 @@ export class Tabs {
     return tab;
   }
 
+  /** Move a tab to position `to` (dragging tabs to reorder them). */
+  move(id: number, to: number) {
+    const from = this.list.findIndex((t) => t.id === id);
+    if (from < 0) return;
+    const target = Math.max(0, Math.min(this.list.length - 1, to));
+    if (target === from) return;
+    const [tab] = this.list.splice(from, 1);
+    this.list.splice(target, 0, tab);
+  }
+
   findRepo(path: string): Tab | undefined {
     return this.list.find((t) => t.kind === 'repo' && t.repo.info.path === path);
   }

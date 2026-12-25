@@ -52,4 +52,15 @@ describe('Tabs', () => {
     expect(t.findRepo('/x')).toEqual(r);
     expect(t.repos.map((r) => r.info.path)).toEqual(['/x', '/y']);
   });
+
+  it('moves a tab to another place, keeping the active one', () => {
+    const t = new Tabs();
+    const [a, b, c] = [t.openManager(), t.openManager(), t.openManager()];
+    t.activate(b.id);
+    t.move(a.id, 2);
+    expect(t.list.map((x) => x.id)).toEqual([b.id, c.id, a.id]);
+    t.move(a.id, -5);
+    expect(t.list.map((x) => x.id)).toEqual([a.id, b.id, c.id]);
+    expect(t.activeId).toBe(b.id);
+  });
 });
