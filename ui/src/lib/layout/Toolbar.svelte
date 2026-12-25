@@ -2,7 +2,8 @@
   import { withShortcut } from '../accelerator';
   import { updates } from '../updates.svelte';
   import { acceleratorOf } from '../commands';
-  // Main toolbar, one row: branch switcher, git actions, progress, search, settings.
+  // Main toolbar, one row: branch switcher, git actions, progress, settings. The commit search
+  // is in the repository view, next to its tabs.
   // Everything repository-related is disabled on a Repository Manager tab and while a git
   // operation runs.
   import {
@@ -18,10 +19,8 @@
     LoaderCircle,
     Plus,
     RefreshCw,
-    Search,
     Settings,
     SquareTerminal,
-    X,
   } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import type { RepoTab } from '../repo/repo.svelte';
@@ -35,28 +34,6 @@
     onStash: () => void;
   }
   let { repo, onQuickLaunch, onSettings, onStash }: Props = $props();
-
-  let searchInput = $state<HTMLInputElement>();
-
-  // ⌘F / Ctrl+F (Find Commits) focuses the search.
-  $effect(() => {
-    if (repo?.searchFocus) {
-      searchInput?.focus();
-      searchInput?.select();
-    }
-  });
-
-  function searchKey(e: KeyboardEvent) {
-    if (!repo) return;
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (repo.view !== 'commits') repo.view = 'commits';
-      void repo.gotoMatch(e.shiftKey);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      repo.clearFilter();
-    }
-  }
 
   const branch = $derived.by(() => {
     if (!repo) return null;
@@ -138,26 +115,6 @@
       </span>
     {/if}
   </div>
-
-  <label class="search" class:disabled={!repo}>
-    <Search size={14} strokeWidth={1.8} />
-    {#if repo}
-      <input
-        bind:this={searchInput}
-        type="search"
-        placeholder="Search commits, branches, tags…"
-        title={withShortcut('Search commits by subject, author or SHA (Enter: next match)', acceleratorOf('find'))}
-        spellcheck="false"
-        bind:value={repo.filter}
-        oninput={() => repo?.searchCommits()}
-        onkeydown={searchKey}
-      />
-      {#if repo.matches}<span class="count" title="Matching commits">{repo.matches.length.toLocaleString()}</span>{/if}
-      {#if repo.filter}<button class="clear" title="Clear" onclick={() => repo?.clearFilter()}><X size={12} /></button>{/if}
-    {:else}
-      <input type="search" placeholder="Search commits, branches, tags…" disabled />
-    {/if}
-  </label>
 
   {#if updates.status === 'available' || updates.status === 'ready'}
     <button class="update" onclick={() => (updates.dialogOpen = true)} title="Headspace {updates.version} is available">
@@ -323,60 +280,6 @@
     to {
       transform: rotate(360deg);
     }
-  }
-  .search {
-    flex: 0 1 260px;
-    min-width: 140px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 8px;
-    color: var(--fg-muted);
-    background: var(--bg-chip);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    box-sizing: border-box;
-  }
-  .search:focus-within {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-  }
-  .search.disabled {
-    opacity: 0.5;
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    padding: 0;
-    background: none;
-    border: none;
-    box-shadow: none;
-  }
-  .search input::-webkit-search-cancel-button {
-    display: none;
-  }
-  .count {
-    flex: none;
-    padding: 0 5px;
-    font-size: 11px;
-    line-height: 16px;
-    color: var(--fg-muted);
-    background: var(--bg-active);
-    border-radius: 8px;
-    font-variant-numeric: tabular-nums;
-  }
-  .clear {
-    display: flex;
-    padding: 2px;
-    color: var(--fg-muted);
-    background: none;
-    border: none;
-    border-radius: 4px;
-  }
-  .clear:hover {
-    background: var(--bg-active);
   }
   .icon {
     flex: none;

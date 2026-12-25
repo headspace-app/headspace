@@ -1,7 +1,6 @@
 <script lang="ts">
   // Every local and remote branch: upstream, ahead/behind, last commit and age. Double-click
   // checks a branch out; right-click (or …) offers the rest, including showing its commits.
-  // The toolbar search filters it.
   import { Check, Ellipsis, GitBranch, Plus, RefreshCw } from '@lucide/svelte';
   import { relativeTime, shortDate } from '../format';
   import type { RemoteBranch } from '../ipc';
@@ -16,7 +15,7 @@
   let sort = $state<BranchSort>(localStorage.getItem(SORT_KEY) === 'name' ? 'name' : 'recent');
   $effect(() => localStorage.setItem(SORT_KEY, sort));
 
-  const rows = $derived(branchRows(repo.refs, repo.filter, sort));
+  const rows = $derived(branchRows(repo.refs, sort));
   let picked = $state<string | null>(null);
 
   const remoteBranch = (r: BranchRow): RemoteBranch => ({ name: r.remote!.name, fullName: r.remote!.fullName, oid: r.oid, last: r.last });
@@ -43,7 +42,7 @@
 {#snippet table(title: string, list: BranchRow[])}
   <h3>{title} <span class="count">{list.length.toLocaleString()}</span></h3>
   {#if list.length === 0}
-    <p class="none">{repo.filter ? 'No matches' : 'None'}</p>
+    <p class="none">None</p>
   {:else}
     <table>
       <thead>

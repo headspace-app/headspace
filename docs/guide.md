@@ -28,14 +28,14 @@ Headspace reads repositories with libgit2 and runs your installed `git` for ever
 
 ## The repository window
 
-- **Toolbar:** the repository and branch switcher, then Fetch, Pull, Push, Branch, Stash, Sync and Terminal, the commit search, and Quick Launch.
+- **Toolbar:** the repository and branch switcher, then Fetch, Pull, Push, Branch, Stash, Sync and Terminal, and Quick Launch.
 - **Sidebar:** Local Changes, then your local branches, remotes, tags, submodules and worktrees (and Git LFS locks when the repository uses them). Sections and folders fold away; `⌥⌘S` hides the whole sidebar.
-- **Views:** Commits, Branches, Pull Requests, File Tree and Contributors.
+- **Views:** Commits, Branches, Pull Requests, File Tree and Contributors, with the commit search at the end of the same row.
 
 ## History
 
 - **Commit list:** each commit with its graph lane, branch and tag labels, author, short SHA and date. It loads in pages, so even very long histories scroll smoothly.
-- **Search** (`⌘F`) filters as you type by subject, author name or email, or SHA.
+- **Search** (`⌘F`) finds commits as you type by subject, author name or email, or SHA. Enter jumps to the next match (`⇧↩` the previous one), Escape clears. It searches commits only; the sidebar and Branches view always list every branch.
 - **Commit details:** the message, author and committer, parents (click one to go there), branches and tags, and the changed files as a tree or a list.
 - **Diffs:** inline or side by side, with changed words highlighted, whitespace ignored or not, wrapped lines, and the whole file or just the changes. Images are compared side by side, by swiping, or as an onion skin. Git LFS files show what changed in the large file.
 - **Select several commits** with `⌘`-click or `⇧`-click (or `⇧` and the arrow keys) to cherry-pick, revert or copy them together.

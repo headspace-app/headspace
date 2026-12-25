@@ -17,12 +17,12 @@ const refs = {
 
 describe('branchRows', () => {
   it('sorts by recency or keeps name order', () => {
-    expect(branchRows(refs, '', 'recent').local.map((r) => r.name)).toEqual(['main', 'a-old']);
-    expect(branchRows(refs, '', 'name').local.map((r) => r.name)).toEqual(['a-old', 'main']);
+    expect(branchRows(refs, 'recent').local.map((r) => r.name)).toEqual(['main', 'a-old']);
+    expect(branchRows(refs, 'name').local.map((r) => r.name)).toEqual(['a-old', 'main']);
   });
-  it('filters local and remote names', () => {
-    const rows = branchRows(refs, 'MAIN', 'name');
-    expect(rows.local.map((r) => r.name)).toEqual(['main']);
+  it('lists local and remote branches', () => {
+    const rows = branchRows(refs, 'name');
+    expect(rows.local.map((r) => r.name)).toEqual(['a-old', 'main']);
     expect(rows.remote.map((r) => r.name)).toEqual(['origin/main']);
   });
   it('marks old branches stale', () => {

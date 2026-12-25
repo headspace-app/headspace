@@ -16,15 +16,11 @@ export interface BranchRow {
 
 export type BranchSort = 'recent' | 'name';
 
-export function branchRows(refs: Refs | null, filter: string, sort: BranchSort): { local: BranchRow[]; remote: BranchRow[] } {
-  const q = filter.trim().toLowerCase();
-  const keep = (name: string) => !q || name.toLowerCase().includes(q);
+export function branchRows(refs: Refs | null, sort: BranchSort): { local: BranchRow[]; remote: BranchRow[] } {
   const local: BranchRow[] = (refs?.branches ?? [])
-    .filter((b) => keep(b.name))
     .map((b) => ({ key: `l:${b.name}`, kind: 'local', name: b.name, oid: b.oid, last: b.last, local: b }));
   const remote: BranchRow[] = (refs?.remotes ?? []).flatMap((r) =>
     r.branches
-      .filter((b) => keep(b.fullName))
       .map((b) => ({
         key: `r:${b.fullName}`,
         kind: 'remote' as const,

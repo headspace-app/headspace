@@ -2,7 +2,7 @@
   // Repository sidebar: the working copy's changes, local branches, Remotes (each remote
   // collapsible, with its branches), tags, stashes, submodules, worktrees and Git LFS
   // patterns and locked files. Clicking a ref
-  // selects its commit in the list. The toolbar search filters the refs.
+  // selects its commit in the list.
   import {
     Archive,
     Check,
@@ -40,13 +40,10 @@
   const closedSections = new SvelteSet<string>();
   const closedFolders = new SvelteSet<string>();
 
-  const q = $derived(repo.filter.trim().toLowerCase());
-  const match = (name: string) => !q || name.toLowerCase().includes(q);
-
   // Pinned branches first (flat, by name), then the rest as a tree, alphabetical at every level.
   const localRef = (b: BranchRef) => `refs/heads/${b.name}`;
   const remoteRef = (b: RemoteBranch) => `refs/remotes/${b.fullName}`;
-  const localShown = $derived((repo.refs?.branches ?? []).filter((b) => match(b.name)));
+  const localShown = $derived(repo.refs?.branches ?? []);
   const pinnedLocal = $derived(localShown.filter((b) => repo.isPinned(localRef(b))).sort((a, b) => byName(a.name, b.name)));
   const branches = $derived(
     buildTree(
@@ -58,7 +55,7 @@
   );
   const remotes = $derived(
     (repo.refs?.remotes ?? []).map((r) => {
-      const shown = r.branches.filter((b) => match(b.fullName));
+      const shown = r.branches;
       return {
         ...r,
         pinned: shown.filter((b) => repo.isPinned(remoteRef(b))).sort((a, b) => byName(a.name, b.name)),
@@ -71,12 +68,12 @@
       };
     }),
   );
-  const tags = $derived((repo.refs?.tags ?? []).filter((t) => match(t.name)));
-  const stashes = $derived((repo.refs?.stashes ?? []).filter((s) => match(s.message)));
-  const submodules = $derived((repo.refs?.submodules ?? []).filter((s) => match(s.name)));
-  const worktrees = $derived((repo.refs?.worktrees ?? []).filter((w) => match(`${w.name} ${w.branch ?? ''}`)));
-  const lfsPatterns = $derived((repo.lfs?.patterns ?? []).filter(match));
-  const lfsLocks = $derived((repo.lfsLocks ?? []).filter((l) => match(l.path)));
+  const tags = $derived(repo.refs?.tags ?? []);
+  const stashes = $derived(repo.refs?.stashes ?? []);
+  const submodules = $derived(repo.refs?.submodules ?? []);
+  const worktrees = $derived(repo.refs?.worktrees ?? []);
+  const lfsPatterns = $derived(repo.lfs?.patterns ?? []);
+  const lfsLocks = $derived(repo.lfsLocks ?? []);
   const bare = $derived(repo.info.bare);
 
   /** Open a menu under a section header's button. */
@@ -91,9 +88,8 @@
     if (set.has(key)) set.delete(key);
     else set.add(key);
   }
-  // While filtering, everything that matches is shown.
-  const sectionOpen = (key: string) => !!q || !closedSections.has(key);
-  const folderOpen = (key: string) => !!q || !closedFolders.has(key);
+  const sectionOpen = (key: string) => !closedSections.has(key);
+  const folderOpen = (key: string) => !closedFolders.has(key);
 
   function stashMenu(s: Stash) {
     void popup([
@@ -314,7 +310,7 @@
 
   {#snippet branchBody()}
     {#each pinnedLocal as b (b.name)}{@render localBranch(b, b.name, 0)}{/each}
-    {#if branches.length || pinnedLocal.length}{@render branchNodes(branches, 0)}{:else}<div class="none">{q ? 'No matches' : 'No branches yet'}</div>{/if}
+    {#if branches.length || pinnedLocal.length}{@render branchNodes(branches, 0)}{:else}<div class="none">No branches yet</div>{/if}
   {/snippet}
   {#snippet newBranch()}
     <button class="head-action" title={repo.flow ? 'Git Flow' : 'Set Up Git Flow'} disabled={repo.busy || repo.info.head.unborn} onclick={(e) => menuAt(e, (at) => linked.flowMenu(repo, at))}
@@ -346,7 +342,7 @@
       </button>
       {#if folderOpen(key)}
         {#each r.pinned as b (b.fullName)}{@render remoteBranch(b, b.name, 1)}{/each}
-        {#if r.tree.length || r.pinned.length}{@render remoteNodes(r.name, r.tree, 1)}{:else}<div class="none nested">{q ? 'No matches' : 'No branches — fetch or push one'}</div>{/if}
+        {#if r.tree.length || r.pinned.length}{@render remoteNodes(r.name, r.tree, 1)}{:else}<div class="none nested">No branches — fetch or push one</div>{/if}
       {/if}
     {:else}
       {@render item(0, CirclePlus, 'Add Remote…', null, { onclick: () => void actions.addRemote(repo) })}
@@ -385,7 +381,7 @@
         oncontext: () => linked.submoduleMenu(repo, s),
       })}
     {:else}
-      {#if q}<div class="none">No matches</div>{:else}{@render item(0, CirclePlus, 'Add Submodule…', null, { onclick: () => void linked.addSubmodule(repo) })}{/if}
+      {@render item(0, CirclePlus, 'Add Submodule…', null, { onclick: () => void linked.addSubmodule(repo) })}
     {/each}
   {/snippet}
   {#snippet subActions()}
@@ -403,7 +399,7 @@
         oncontext: () => linked.worktreeMenu(repo, w),
       })}
     {:else}
-      {#if q}<div class="none">No matches</div>{:else}{@render item(0, CirclePlus, 'Add Worktree…', null, { onclick: () => void linked.addWorktree(repo) })}{/if}
+      {@render item(0, CirclePlus, 'Add Worktree…', null, { onclick: () => void linked.addWorktree(repo) })}
     {/each}
   {/snippet}
   {#snippet wtActions()}

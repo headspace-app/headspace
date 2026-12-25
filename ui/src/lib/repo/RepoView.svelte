@@ -1,9 +1,10 @@
 <script lang="ts">
   // A repository tab's content: a row of view tabs (Commits, Branches, Pull Requests, File
-  // Tree, Contributors) over the view, or Local Changes when the sidebar's Changes item is
+  // Tree, Contributors) and the commit search over the view, or Local Changes when the sidebar's Changes item is
   // selected. Commits is the commit list over the commit pane (info and diff side by side).
   import { FolderTree } from '@lucide/svelte';
   import BranchesView from '../branches/BranchesView.svelte';
+  import CommitSearch from './CommitSearch.svelte';
   import LocalChanges from '../changes/LocalChanges.svelte';
   import OperationBanner from '../changes/OperationBanner.svelte';
   import CommitList from '../commits/CommitList.svelte';
@@ -43,6 +44,7 @@
       {/each}
     </div>
     {#if repo.view === 'tree' && treeLabel}<span class="where mono">{treeLabel}</span>{/if}
+    <CommitSearch {repo} />
   </nav>
 
   {#if repo.operation}<OperationBanner {repo} />{/if}

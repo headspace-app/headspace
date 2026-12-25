@@ -10,6 +10,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 - Drag a tab to reorder it: a marker shows where it lands, and Esc cancels. Alt+Shift+Left/Right moves the focused tab, and a tab's right-click menu has Move Left, Move Right and Close Tab. The order is saved with the workspace.
 
+### Search
+
+- The commit search moved from the toolbar to the end of the view tabs row (Commits, Branches, …). It now searches commits only: it no longer hides branches, tags and other items in the sidebar or the Branches view.
+
 ### Look
 
 - Branch and tag labels in the commit list look the same as in the commit details: a light tint with an outline in the label's color.
