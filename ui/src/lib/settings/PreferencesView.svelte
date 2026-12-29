@@ -209,6 +209,15 @@
         </select>
         <span class="hint">Scales everything in Headspace's windows.</span>
       </label>
+      <fieldset>
+        <legend class="legend">Commit details in History</legend>
+        <div class="radios">
+          {#each [{ value: 'right', label: 'On the right' }, { value: 'below', label: 'Below' }] as const as d (d.value)}
+            <label><input type="radio" name="commit-details" value={d.value} checked={settings.current.appearance.commit_details === d.value} onchange={() => void update((s) => (s.appearance.commit_details = d.value))} /> {d.label}</label>
+          {/each}
+        </div>
+        <span class="hint">Below gives the commit list the whole width, one line per commit.</span>
+      </fieldset>
     {:else if section === 'accounts'}
       <h3>Accounts</h3>
       <AccountsSection />

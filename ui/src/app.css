@@ -3,20 +3,18 @@
 :root {
   --bg: #ffffff;
   --fg: #1c2027;
-  --fg-muted: #6b7280;
+  --fg-muted: #5f6673;
   /* At least 3:1 on the window and sidebar backgrounds. */
-  --fg-faint: #858b96;
-  --bg-titlebar: #e9ebef;
-  --bg-sidebar: #f6f7f9;
-  --bg-toolbar: #f6f7f9;
-  --bg-status: #eceef2;
-  --bg-tab: #e9ebef;
-  --bg-tab-active: #f6f7f9;
+  --fg-faint: #7f8591;
+  --bg-sidebar: #f3f4f6;
   --bg-chip: #ffffff;
+  --bg-field: #f0f2f5;
+  --bg-pill: rgba(15, 23, 42, 0.07);
+  --bg-segment: #ffffff;
   --bg-elevated: #ffffff;
   --bg-hover: rgba(15, 23, 42, 0.05);
   --bg-active: rgba(15, 23, 42, 0.08);
-  --border: #dde0e5;
+  --border: #e6e8ec;
   --border-strong: #c3c8d0;
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
@@ -35,7 +33,7 @@
   --diff-del-word: #f9b9b9;
   --diff-add-bg: #e2f5e6;
   --diff-add-word: #b0e2bb;
-  --diff-hunk: #8b92a0;
+  --diff-hunk: #5f6673;
   --checker: #e5e7eb;
   /* File status badges. */
   --status-modified: #e0a800;
@@ -68,19 +66,17 @@
 [data-theme='dark'] {
   --bg: #1b1e24;
   --fg: #e4e7ec;
-  --fg-muted: #949aa6;
+  --fg-muted: #a0a6b2;
   --fg-faint: #737985;
-  --bg-titlebar: #15171c;
-  --bg-sidebar: #191c21;
-  --bg-toolbar: #1b1e24;
-  --bg-status: #262a31;
-  --bg-tab: #15171c;
-  --bg-tab-active: #1b1e24;
+  --bg-sidebar: #15171c;
   --bg-chip: #23272e;
+  --bg-field: #262a32;
+  --bg-pill: rgba(255, 255, 255, 0.1);
+  --bg-segment: #3a404b;
   --bg-elevated: #23272e;
   --bg-hover: rgba(255, 255, 255, 0.05);
   --bg-active: rgba(255, 255, 255, 0.09);
-  --border: #2c3038;
+  --border: #2a2e36;
   --border-strong: #3d424c;
   --accent: #3b82f6;
   --accent-hover: #60a0ff;
@@ -88,7 +84,7 @@
   --selection: #2f6fe0;
   --selection-fg: #ffffff;
   --selection-inactive: #2e333c;
-  --row-selected: #232a36;
+  --row-selected: #26334a;
   --danger: #f2555a;
   --success: #3fb950;
   --warning: #d29922;
@@ -97,7 +93,7 @@
   --diff-del-word: #6e3238;
   --diff-add-bg: #1d3626;
   --diff-add-word: #2c6240;
-  --diff-hunk: #7a808b;
+  --diff-hunk: #a0a6b2;
   --checker: #30343b;
   --status-modified: #e6b422;
   --status-added: #34c76f;
@@ -237,6 +233,51 @@ body,
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+/* Buttons without an outline, for toolbars and headers: <button class="tool">, with an icon,
+   a label or both. <div class="tool-group"> puts a few on one quiet background. */
+:where(.tool) {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  font: inherit;
+  color: var(--fg);
+  background: none;
+  border: none;
+  border-radius: 7px;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+:where(.tool) svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+:where(.tool):hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+:where(.tool):active:not(:disabled) {
+  background: var(--bg-active);
+}
+:where(.tool):disabled {
+  opacity: 0.45;
+}
+:where(.tool.link) {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+}
+:where(.tool-group) {
+  flex: none;
+  display: flex;
+  padding: 1px;
+  background: var(--bg-field);
+  border-radius: 8px;
+}
+
 /* Every other control shows where the keyboard is, too (not on mouse clicks). */
 :where(button, [role='tab'], [role='treeitem'], [role='option'], a, summary):focus-visible {
   outline: 2px solid var(--accent);

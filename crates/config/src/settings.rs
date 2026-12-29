@@ -60,6 +60,8 @@ pub struct AppearanceSettings {
     pub theme: Theme,
     /// UI font size in points (code views follow it).
     pub font_size: f32,
+    /// Where a commit's details show in History.
+    pub commit_details: CommitDetails,
 }
 
 impl Default for AppearanceSettings {
@@ -67,6 +69,7 @@ impl Default for AppearanceSettings {
         Self {
             theme: Theme::System,
             font_size: 13.0,
+            commit_details: CommitDetails::Right,
         }
     }
 }
@@ -78,6 +81,15 @@ pub enum Theme {
     System,
     Light,
     Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CommitDetails {
+    /// Beside a two-line commit list.
+    Right,
+    /// Under a wide, one-line commit list.
+    Below,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -219,6 +231,7 @@ mod tests {
         let path = dir.path().join("settings.toml");
         let mut s = Settings::default();
         s.appearance.theme = Theme::Dark;
+        s.appearance.commit_details = CommitDetails::Below;
         s.git.executable = Some("/opt/homebrew/bin/git".into());
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path).settings, s);

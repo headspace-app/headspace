@@ -1,12 +1,13 @@
 <script lang="ts">
   import { primaryModifier } from '../accelerator';
   // The diff of one file: inline or side by side, with changed words marked, a strip on the
-  // right showing where the changes are, and a button to open it in its own window.
+  // right showing where the changes are, and a ⋯ menu with the options and its own window.
   //
   // For working-copy diffs with `actions`, hunks get Stage/Unstage/Discard buttons and lines
   // can be selected by clicking or dragging over their line numbers (Shift extends).
-  import { ChevronsDownUp, ChevronsUpDown, Columns2, File, HardDrive, Maximize2, ScrollText, Space, TextWrap } from '@lucide/svelte';
-  import { fileSize } from '../format';
+  import { Ellipsis, HardDrive } from '@lucide/svelte';
+  import { baseName, dirName, fileSize } from '../format';
+  import { popup, type MenuEntry } from '../ui/menu';
   import { SvelteSet } from 'svelte/reactivity';
   import type { Snippet } from 'svelte';
   import type { DiffLine, FileDiff, Hunk, LineAction, LineRef } from '../ipc';
@@ -189,6 +190,21 @@
   const num = (n: number | null) => (n === null ? '' : String(n));
 
   let windowError = $state<string | null>(null);
+  /** The header's ⋯ menu. */
+  function options(e: MouseEvent) {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const entries: MenuEntry[] = [
+      { label: 'Ignore Whitespace', checked: diffPrefs.ignoreWhitespace, action: () => set('ignoreWhitespace', !diffPrefs.ignoreWhitespace) },
+      { label: 'Wrap Lines', checked: diffPrefs.wrap, action: () => set('wrap', !diffPrefs.wrap) },
+      { label: 'Entire File', checked: diffPrefs.context === null, action: () => set('context', diffPrefs.context === null ? 3 : null) },
+      'separator',
+      { label: 'More Context Lines', enabled: diffPrefs.context !== null, action: () => set('context', stepContext(diffPrefs.context, 1)) },
+      { label: 'Fewer Context Lines', enabled: diffPrefs.context !== 0, action: () => set('context', stepContext(diffPrefs.context, -1)) },
+    ];
+    if (!detached) entries.push('separator', { label: 'Open in New Window', action: openWindow });
+    void popup(entries, { x: box.left, y: box.bottom + 4 });
+  }
+
   function openWindow() {
     windowError = null;
     openDiffWindow({ target: $state.snapshot(target), file: $state.snapshot(file) }).catch(
@@ -235,7 +251,7 @@
       {@const some = selectedIn(h).length > 0}
       <span class="hunk-actions">
         {#each lineActions as a (a)}
-          <button class="btn small" class:danger={a === 'discard'} disabled={busy} onclick={() => run(a, h)}>{labels[a][some ? 1 : 0]}</button>
+          <button class="tool link" class:danger={a === 'discard'} disabled={busy} onclick={() => run(a, h)}>{labels[a][some ? 1 : 0]}</button>
         {/each}
       </span>
     {/if}
@@ -246,23 +262,16 @@
   {#if header}
     <header>
       <span class="path" title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}>
-        <File size={13} />
-        {#if file.oldPath}<span class="old-path">{file.oldPath} →</span>{/if}
-        {file.path}
+        <span class="file-name">{baseName(file.path)}</span>
+        <span class="dir">{#if file.oldPath}{file.oldPath} → {/if}{dirName(file.path)}</span>
       </span>
-      <span class="tools">
-        {#if !fixed}
-        <button title="Ignore whitespace" class:on={diffPrefs.ignoreWhitespace} aria-pressed={diffPrefs.ignoreWhitespace} onclick={() => set('ignoreWhitespace', !diffPrefs.ignoreWhitespace)}><Space size={14} /></button>
-        <button title="Wrap lines" class:on={diffPrefs.wrap} aria-pressed={diffPrefs.wrap} onclick={() => set('wrap', !diffPrefs.wrap)}><TextWrap size={14} /></button>
-        <button title="Fewer context lines" disabled={diffPrefs.context === 0} onclick={() => set('context', stepContext(diffPrefs.context, -1))}><ChevronsDownUp size={14} /></button>
-        <button title="More context lines" disabled={diffPrefs.context === null} onclick={() => set('context', stepContext(diffPrefs.context, 1))}><ChevronsUpDown size={14} /></button>
-        <button title="Entire file" class:on={diffPrefs.context === null} aria-pressed={diffPrefs.context === null} onclick={() => set('context', diffPrefs.context === null ? 3 : null)}><ScrollText size={14} /></button>
-        {/if}
-        <button title="Side by side" class:on={diffPrefs.split} aria-pressed={diffPrefs.split} onclick={() => set('split', !diffPrefs.split)}><Columns2 size={14} /></button>
-        {#if !detached && !fixed}
-          <button title="Open in New Window" onclick={openWindow}><Maximize2 size={14} /></button>
-        {/if}
-      </span>
+      <div class="segment" role="group" aria-label="Diff layout">
+        <button class:on={!diffPrefs.split} aria-pressed={!diffPrefs.split} onclick={() => set('split', false)}>Inline</button>
+        <button class:on={diffPrefs.split} aria-pressed={diffPrefs.split} title="Side by side" onclick={() => set('split', true)}>Split</button>
+      </div>
+      {#if !fixed}
+        <button class="tool" title="Diff options" aria-label="Diff options" aria-haspopup="menu" onclick={options}><Ellipsis size={15} strokeWidth={1.8} /></button>
+      {/if}
     </header>
   {/if}
 
@@ -357,45 +366,56 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 30px;
-    padding: 0 8px 0 12px;
-    border-bottom: 1px solid var(--border);
+    height: 42px;
+    padding: 0 12px 0 18px;
     background: var(--bg);
   }
   .path {
     flex: 1;
     min-width: 0;
     display: flex;
-    align-items: center;
-    gap: 6px;
-    overflow: hidden;
+    align-items: baseline;
+    gap: 8px;
     white-space: nowrap;
+  }
+  .file-name,
+  .dir {
+    overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .file-name {
+    font-weight: 600;
+  }
+  .dir {
+    flex: 0 9999 auto;
+    font-size: 12px;
     color: var(--fg-muted);
   }
-  .old-path {
-    opacity: 0.75;
-  }
-  .tools {
+  .segment {
+    flex: none;
     display: flex;
-    gap: 2px;
+    padding: 2px;
+    background: var(--bg-field);
+    border-radius: 7px;
   }
-  .tools button {
-    display: flex;
-    padding: 4px;
+  .segment button {
+    height: 22px;
+    padding: 0 9px;
+    font: inherit;
+    font-size: 12px;
     color: var(--fg-muted);
     background: none;
     border: none;
-    border-radius: 4px;
+    border-radius: 5px;
   }
-  .tools button:hover:not(:disabled) {
-    background: var(--bg-hover);
+  .segment button:hover {
+    color: var(--fg);
   }
-  .tools button.on {
-    color: var(--accent);
-  }
-  .tools button:disabled {
-    opacity: 0.35;
+  .segment button.on {
+    font-weight: 500;
+    color: var(--fg);
+    background: var(--bg-segment);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   }
   .main {
     flex: 1;
@@ -462,7 +482,6 @@
   .gutter {
     flex: none;
     display: flex;
-    border-right: 1px solid var(--border);
     user-select: none;
     -webkit-user-select: none;
   }
@@ -517,11 +536,10 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 26px;
-    padding: 0 8px 0 12px;
+    min-height: 30px;
+    padding: 0 12px 0 18px;
     color: var(--diff-hunk);
-    border-top: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--bg-sidebar);
     font-family: var(--font-mono);
   }
   .hunk-text {
@@ -531,19 +549,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* In view however far the lines go. */
   .hunk-actions {
+    position: sticky;
+    right: 8px;
     flex: none;
     display: flex;
+    background: var(--bg-sidebar);
     gap: 4px;
     font-family: var(--font-ui);
     user-select: none;
     -webkit-user-select: none;
   }
-  .hunk:first-child,
-  .split .hunk:nth-child(2) {
-    border-top: none;
+  .hunk-actions button {
+    height: 24px;
   }
-  .btn.danger {
+  .hunk-actions .danger {
     color: var(--danger);
   }
   .eof {

@@ -257,23 +257,24 @@ export function lfsPatternMenu(repo: RepoTab, pattern: string, at?: { x: number;
   ], at);
 }
 
-export function lfsMenu(repo: RepoTab, at?: { x: number; y: number }) {
-  void popup(
-    [
-      { label: 'Track Pattern…', enabled: !repo.busy, action: () => void lfsTrack(repo) },
-      { label: 'Download LFS Files (git lfs pull)', enabled: !repo.busy, action: () => void lfsPull(repo) },
-      {
-        label: repo.lfsLocks === null ? 'Show Locked Files' : 'Refresh Locked Files',
-        enabled: !repo.busy,
-        action: async () => {
-          if (!(await repo.network('Reading locked files…', async () => void (await repo.loadLfsLocks())))) return;
-          if (repo.lfsLocksError) repo.notice = `Could not read the locks: ${repo.lfsLocksError}`;
-        },
+export function lfsMenuEntries(repo: RepoTab): MenuEntry[] {
+  return [
+    { label: 'Track Pattern…', enabled: !repo.busy, action: () => void lfsTrack(repo) },
+    { label: 'Download LFS Files (git lfs pull)', enabled: !repo.busy, action: () => void lfsPull(repo) },
+    {
+      label: repo.lfsLocks === null ? 'Show Locked Files' : 'Refresh Locked Files',
+      enabled: !repo.busy,
+      action: async () => {
+        if (!(await repo.network('Reading locked files…', async () => void (await repo.loadLfsLocks())))) return;
+        if (repo.lfsLocksError) repo.notice = `Could not read the locks: ${repo.lfsLocksError}`;
       },
-      { label: 'Set Up Git LFS Hooks Here', enabled: !repo.busy, action: () => void repo.run(() => ipc.repoLfsInstall(repo.id), false) },
-    ],
-    at,
-  );
+    },
+    { label: 'Set Up Git LFS Hooks Here', enabled: !repo.busy, action: () => void repo.run(() => ipc.repoLfsInstall(repo.id), false) },
+  ];
+}
+
+export function lfsMenu(repo: RepoTab, at?: { x: number; y: number }) {
+  void popup(lfsMenuEntries(repo), at);
 }
 
 /** "*.psd" for a file path (or the path itself without an extension). */

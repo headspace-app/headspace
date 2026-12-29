@@ -4,6 +4,20 @@ All notable changes to Headspace are documented in this file.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Layout
+
+- A cleaner window: one toolbar replaces the title bar, toolbar and view tabs, and the sidebar is as tall as the window. Every view (Changes, History, Pull Requests, Branches, Files, Contributors) is an item at the top of the sidebar.
+- Commit details show on the right of the commit list, which then has two lines per commit, or below a wide list with one line per commit. Choose in the toolbar's ⋯ menu, the View menu or Preferences → Appearance.
+- The toolbar has the repository and branch, Fetch, Pull and Push with the number of commits waiting, Stash, New Branch and the commit search. Sync, Git flow, Terminal, workspaces, Quick Launch and Preferences are in its ⋯ menu.
+- Tabs are a slim row under the toolbar, shown only when two or more are open.
+- In the sidebar, only Branches starts open, and open sections are remembered.
+- The workspace switcher moved from the tab bar to the bottom of the sidebar, next to Preferences.
+- Changed files start as a list, with added and removed line counts in commit details. Switching to a tree is remembered.
+- Local Changes and diffs keep their less used options in ⋯ menus, and a hunk's Stage and Discard buttons stay in view when lines are long.
+- ⌘2 / Ctrl+2 always opens the commit list.
+
 ## [0.2.1] - 2026-12-25
 
 ### Tabs

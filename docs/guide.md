@@ -28,26 +28,27 @@ Headspace reads repositories with libgit2 and runs your installed `git` for ever
 
 ## The repository window
 
-- **Sidebar:** the repository and branch switcher at the top (click it to switch branches), then Changes (your local changes, `⌘1`) and History (back to the views, `⌘2`), your local branches, remotes, tags, submodules and worktrees (and Git LFS locks when the repository uses them). Sections and folders fold away; `⌥⌘S` hides the whole sidebar, and the branch switcher moves to the toolbar.
-- **Toolbar** (above the views): Fetch, Pull, Push, Branch, Stash, Sync and Terminal, then Quick Launch and Preferences.
-- **Views:** Commits, Branches, Pull Requests, File Tree and Contributors, with the commit search at the end of the same row.
+- **Sidebar:** the views at the top: Changes (your local changes, `⌘1`), History (`⌘2`), Pull Requests, Branches, Files and Contributors. Then your branches, remotes, submodules and worktrees, and tags, stashes and Git LFS when the repository has them. Sections and folders fold away, and Headspace remembers which sections are open. The **+** on a section's header adds to it. At the bottom are the workspace switcher and the gear for Preferences. `⌥⌘S` or the button at the top hides the sidebar.
+- **Toolbar:** the repository and its branch (click to switch branches or open another repository), then Fetch, Pull and Push with the number of commits waiting, Stash, New Branch, and the commit search. **⋯** has the rest: Sync, Git flow, Create Pull Request, Terminal, Git LFS, where commit details show, New Tab, workspaces, Quick Launch and Preferences.
+- **Tabs:** a row under the toolbar, shown when two or more tabs are open.
 
 ## History
 
-- **Commit list:** each commit with its graph lane, branch and tag labels, author, short SHA and date. It loads in pages, so even very long histories scroll smoothly.
+- **Commit list:** each commit with its graph lane, branch and tag labels, author and date (and short SHA in the wide list). It loads in pages, so even very long histories scroll smoothly.
 - **Search** (`⌘F`) finds commits as you type by subject, author name or email, or SHA. Enter jumps to the next match (`⇧↩` the previous one), Escape clears. It searches commits only; the sidebar and Branches view always list every branch.
+- **Details on the right or below:** commit details show beside the list, or below it, which gives the list the whole width with one line per commit. Choose in the toolbar's **⋯** menu, **View → Switch Commit Details Right/Below**, or **Preferences → Appearance**. In a narrow window they always show below.
 - **Commit details:** the message, author and committer, parents (click one to go there), branches and tags, and the changed files as a tree or a list.
 - **Diffs:** inline or side by side, with changed words highlighted, whitespace ignored or not, wrapped lines, and the whole file or just the changes. Images are compared side by side, by swiping, or as an onion skin. Git LFS files show what changed in the large file.
 - **Select several commits** with `⌘`-click or `⇧`-click (or `⇧` and the arrow keys) to cherry-pick, revert or copy them together.
 - **Hide branches** from the graph, or **pin** them to the top of the sidebar.
 - **Blame** and **File History** open in their own windows from a file's right-click menu. In Blame, click a line's commit to see it, or blame the file before that commit.
-- **File Tree** browses the files at any commit. **Contributors** lists who committed, and how much.
+- **Files** browses the files at any commit. **Contributors** lists who committed, and how much.
 
 ## Committing
 
-Click **Changes** at the top of the sidebar. Local Changes takes the whole area; **History**, under it, goes back to the view you were on.
+Click **Changes** at the top of the sidebar.
 
-- **Stage** whole files, folders, hunks or single lines. Select files and drag them between Unstaged and Staged, or use the buttons. In the diff, **Stage Hunk** or **Stage Lines** stages part of a file, and **Discard Hunk…** or **Discard Lines…** throws part away.
+- **Stage** whole files, folders, hunks or single lines. Select files and drag them between Unstaged and Staged, or use **Stage All** and **Unstage All**. The **⋯** menu over each list switches between a list and a folder tree; over Unstaged it also shows or hides untracked files and discards everything. In the diff, **Stage Hunk** or **Stage Lines** stages part of a file, and **Discard Hunk…** or **Discard Lines…** throws part away.
 - **Discard** changes with confirmation; untracked files are deleted.
 - **Write the message:** a subject line with a length counter, a description, and your recent messages one click away. Lines starting with `#` are kept.
 - **Commit** with `⌘↩`. Tick **Amend** to change the last commit instead.
@@ -122,7 +123,7 @@ Create a pull request from a branch's hover menu or from the view, also from a f
 
 - **Repository Manager** (`⌘T` opens one in a new tab): your repositories in folders you arrange by dragging, with a status badge for local changes and for commits ahead or behind. Select one for a summary: branch, changes, size, commits, the name and email it commits with, and its README.
 - **Tabs:** each repository opens in its own tab. Drag a tab to reorder it, or press `⌥⇧←` / `⌥⇧→` on a focused tab, or right-click it for **Move Left** and **Move Right**. Close a tab with `⌘W` or a middle-click.
-- **Workspaces** are named sets of tabs. Switch between them with the button on the right of the tab bar; each one remembers its tabs and their order.
+- **Workspaces** are named sets of tabs. Switch between them with the button at the bottom of the sidebar, or in the toolbar's **⋯** menu; each one remembers its tabs and their order.
 
 ## Quick Launch
 
@@ -133,7 +134,7 @@ Create a pull request from a branch's hover menu or from the view, also from a f
 Open with `⌘,`.
 
 - **General:** automatic fetch, and the installed version and updates.
-- **Appearance:** light, dark or the system's theme, and text size.
+- **Appearance:** light, dark or the system's theme, text size, and where commit details show.
 - **Accounts:** sign in and out of GitHub, GitLab and Bitbucket.
 - **Git:** your global name and email, the git executable, and submodule options. To use another name and email in one repository, select it in the Repository Manager and click **Change…** next to its identity.
 - **Diff:** how many unchanged lines to show around each change.
@@ -152,7 +153,7 @@ Open with `⌘,`.
 | Quick Launch | `⌘P` | `Ctrl+P` |
 | Search commits | `⌘F` | `Ctrl+F` |
 | Local Changes | `⌘1` | `Ctrl+1` |
-| History (back to the views) | `⌘2` | `Ctrl+2` |
+| History | `⌘2` | `Ctrl+2` |
 | Toggle sidebar | `⌥⌘S` | `Ctrl+Alt+S` |
 | Fetch | `⇧⌘F` | `Ctrl+Shift+F` |
 | Pull | `⇧⌘L` | `Ctrl+Shift+L` |

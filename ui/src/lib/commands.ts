@@ -43,6 +43,7 @@ export const MENUS: CommandGroup[] = [
       { id: 'quick-launch', label: 'Quick Launch…', accelerator: 'CmdOrCtrl+P' },
       { id: 'find', label: 'Search Commits…', accelerator: 'CmdOrCtrl+F' },
       { id: 'toggle-sidebar', label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+Alt+S' },
+      { id: 'toggle-details', label: 'Switch Commit Details Right/Below' },
     ],
   },
   {

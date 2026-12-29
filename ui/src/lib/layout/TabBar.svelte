@@ -1,27 +1,19 @@
 <script lang="ts">
-  // The title bar: repository tabs to the right of the traffic lights (macOS), or between the
-  // app menu button and the window buttons (Windows and Linux); `+` opens a Repository
-  // Manager tab. Empty space drags the window, and double-clicking it maximizes. The
-  // workspace button on the right switches between sets of tabs. Tabs reorder by dragging, with
-  // Alt+Shift+Left/Right, or from their right-click menu.
-  import { ChevronDown, Database, GitBranch, Layers, LayoutGrid, Menu, Plus, X } from '@lucide/svelte';
-  import { workspaceMenu } from '../manager/workspaces';
-  import { workspace } from '../workspace.svelte';
+  // The repository tabs, a slim row under the toolbar, shown only with two or more tabs (see
+  // App.svelte); `+` opens a Repository Manager tab. Tabs reorder by dragging, with Alt+Shift+Left/Right, or
+  // from their right-click menu.
+  import { LayoutGrid, Plus, X } from '@lucide/svelte';
   import { withShortcut } from '../accelerator';
   import { acceleratorOf } from '../commands';
-  import { isMac } from '../platform';
   import { tabTitle, type Tab, type Tabs } from '../tabs.svelte';
   import { tick } from 'svelte';
   import { popup } from '../ui/menu';
-  import WindowControls from './WindowControls.svelte';
 
   let {
     tabs,
     onclose,
     onchange,
-    onmenu,
-  }: { tabs: Tabs; onclose: (id: number) => void; onchange: () => void; onmenu?: (at: { x: number; y: number }) => void } =
-    $props();
+  }: { tabs: Tabs; onclose: (id: number) => void; onchange: () => void } = $props();
 
   function activate(id: number) {
     tabs.activate(id);
@@ -184,18 +176,7 @@
   }
 </script>
 
-<nav class="titlebar" class:mac={isMac} data-tauri-drag-region>
-  {#if !isMac}
-    <button
-      class="app-menu"
-      title="Menu"
-      aria-label="Menu"
-      onclick={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        onmenu?.({ x: r.left, y: r.bottom });
-      }}><Menu size={16} strokeWidth={1.7} /></button
-    >
-  {/if}
+<nav class="tabbar" aria-label="Tabs" data-tauri-drag-region>
   <div class="tabs" data-tauri-drag-region bind:this={strip}>
     {#each tabs.list as tab (tab.id)}
       {@const active = tab.id === tabs.activeId}
@@ -206,7 +187,7 @@
         role="tab"
         tabindex="0"
         aria-selected={active}
-        title={tab.kind === 'repo' ? tab.repo.info.path : undefined}
+        title={tab.kind === 'repo' ? `${tab.repo.info.path}${branch ? `\n${branch}` : ''}` : undefined}
         onmousedown={(e) => e.button === 0 && activate(tab.id)}
         onpointerdown={(e) => pointerdown(e, tab.id)}
         onpointermove={pointermove}
@@ -218,14 +199,8 @@
         aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"
         onauxclick={(e) => e.button === 1 && onclose(tab.id)}
       >
-        {#if tab.kind === 'manager'}
-          <LayoutGrid size={13} strokeWidth={1.8} />
-        {:else if active}
-          <Database size={13} strokeWidth={1.8} />
-        {:else}
-          <GitBranch size={13} strokeWidth={1.8} />
-        {/if}
-        <span class="title">{tabTitle(tab)}{#if branch}<span class="branch"> [{branch}]</span>{/if}</span>
+        {#if tab.kind === 'manager'}<LayoutGrid size={13} strokeWidth={1.8} />{/if}
+        <span class="title">{tabTitle(tab)}</span>
         <button
           class="close"
           title={withShortcut('Close Tab', acceleratorOf('close-tab'))}
@@ -248,98 +223,48 @@
       }}><Plus size={15} /></button
     >
   </div>
-  <button
-    class="workspace"
-    title="Workspace: {workspace.currentName}"
-    aria-label="Workspace: {workspace.currentName}"
-    disabled={workspace.switching}
-    onclick={(e) => {
-      const r = e.currentTarget.getBoundingClientRect();
-      workspaceMenu({ x: r.left, y: r.bottom });
-    }}><Layers size={13} strokeWidth={1.8} /><span>{workspace.currentName}</span><ChevronDown size={11} /></button
-  >
-  {#if !isMac}<WindowControls />{/if}
   <p class="visually-hidden" role="status">{announcement}</p>
 </nav>
 
 <style>
-  .titlebar {
+  .tabbar {
     flex: none;
     display: flex;
-    align-items: stretch;
-    height: 38px;
-    background: var(--bg-titlebar);
+    align-items: center;
+    gap: 4px;
+    height: 34px;
+    padding: 0 10px;
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
     box-sizing: border-box;
   }
-  /* Room for the traffic lights. */
-  .titlebar.mac {
-    padding-left: 80px;
-  }
-  .app-menu {
-    flex: none;
-    width: 42px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--fg-muted);
-    background: none;
-    border: none;
-    border-radius: 0;
-  }
-  .workspace {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    max-width: 180px;
-    margin: 6px 8px 6px 4px;
-    padding: 0 8px;
-    font: inherit;
-    font-size: 12px;
-    color: var(--fg-muted);
-    background: none;
-    border: 1px solid transparent;
-    border-radius: 6px;
-  }
-  .workspace span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .workspace:hover:not(:disabled) {
-    color: var(--fg);
-    background: var(--bg-hover);
-    border-color: var(--border);
-  }
-  .app-menu:hover {
-    color: var(--fg);
-    background: var(--bg-hover);
-  }
   .tabs {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
-    align-items: stretch;
+    align-items: center;
+    gap: 4px;
   }
-  /* Many tabs shrink down to their icon (and close button on hover), so none slides under
-     the workspace button or the window controls; the active one keeps room for its name. */
+  /* The tabs share the row; many of them shrink down to a few letters, so none is cut
+     off. The active one keeps room for its name. */
   .tab {
     position: relative;
-    flex: 0 1 240px;
-    min-width: 40px;
+    flex: 1 1 0;
+    min-width: 26px;
+    height: 26px;
     overflow: hidden;
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 0 8px 0 12px;
-    font-size: 12.5px;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 7px;
+    font-size: 12px;
     color: var(--fg-muted);
-    border-left: 1px solid var(--border);
-  }
-  .tab:last-of-type {
-    border-right: 1px solid var(--border);
+    border-radius: 6px;
+    box-sizing: border-box;
+    -webkit-user-select: none;
+    user-select: none;
   }
   .tab :global(svg) {
     flex: none;
@@ -349,24 +274,17 @@
     background: var(--bg-hover);
   }
   .tab.active {
-    flex-shrink: 0.2;
     min-width: 120px;
+    font-weight: 600;
     color: var(--fg);
-    background: var(--bg-tab-active);
-    /* Merge with the toolbar below. */
-    margin-bottom: -1px;
-  }
-  .tab {
-    -webkit-user-select: none;
-    user-select: none;
+    background: var(--bg-active);
   }
   /* The dragged tab follows the pointer above the others, in its own slot. */
   .tab:global(.lifted) {
     z-index: 2;
-    scale: 1.02;
     pointer-events: none;
-    background: var(--bg-tab-active);
-    box-shadow: var(--tab-drag-shadow, 0 4px 12px rgb(0 0 0 / 30%));
+    background: var(--bg-elevated);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 30%);
   }
   :global(html.tab-dragging),
   :global(html.tab-dragging *) {
@@ -380,7 +298,7 @@
     top: var(--drop-y);
     width: 2px;
     height: var(--drop-h);
-    background: var(--tab-drop-color, var(--accent));
+    background: var(--accent);
     pointer-events: none;
     z-index: 3;
   }
@@ -393,59 +311,49 @@
     position: absolute;
     width: 1px;
     height: 1px;
+    margin: 0;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .tab.active::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    height: 2px;
-    background: var(--accent);
-  }
   .title {
-    flex: 1;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .branch {
-    color: var(--fg-muted);
-  }
-  .active .branch {
-    color: inherit;
-  }
+  /* At the tab's start, so the centered name doesn't move when it appears. */
   .close {
-    flex: none;
+    position: absolute;
+    left: 5px;
     display: flex;
     padding: 2px;
     color: var(--fg-muted);
-    background: none;
+    background: var(--bg-elevated);
     border: none;
     border-radius: 4px;
-    visibility: hidden;
+    opacity: 0;
   }
   .tab:hover .close,
-  .tab.active .close {
-    visibility: visible;
+  .tab:focus-within .close {
+    opacity: 1;
   }
   .close:hover {
     color: var(--fg);
-    background: var(--bg-active);
+    box-shadow: 0 0 0 1px var(--border-strong);
   }
   .add {
     flex: none;
-    width: 34px;
+    width: 28px;
+    height: 26px;
     display: flex;
     align-items: center;
     justify-content: center;
+    padding: 0;
     color: var(--fg-muted);
     background: none;
     border: none;
+    border-radius: 6px;
   }
   .add:hover {
     color: var(--fg);

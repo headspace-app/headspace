@@ -1,8 +1,7 @@
 <script lang="ts">
-  // Repository sidebar: the working copy's changes, local branches, Remotes (each remote
-  // collapsible, with its branches), tags, stashes, submodules, worktrees and Git LFS
-  // patterns and locked files. Clicking a ref
-  // selects its commit in the list.
+  // Repository sidebar: the views (Changes, History, Pull Requests, …), then local branches,
+  // Remotes (each remote collapsible, with its branches), submodules, worktrees, and, when
+  // there are any, tags, stashes and Git LFS patterns and locked files. Clicking a ref selects its commit in the list.
   import {
     Archive,
     Check,
@@ -12,7 +11,10 @@
     FileDiff,
     Folder,
     FolderOpen,
+    FolderTree,
     GitBranch,
+    GitFork,
+    GitPullRequest,
     History,
     Cloud,
     Ellipsis,
@@ -22,6 +24,7 @@
     Package,
     Pin,
     Tag,
+    Users,
     Workflow,
   } from '@lucide/svelte';
   import type { Component, Snippet } from 'svelte';
@@ -36,7 +39,8 @@
   import { buildTree, byName, type TreeNode } from '../tree';
   import * as actions from './actions';
   import * as linked from './linked';
-  import type { RepoTab } from './repo.svelte';
+  import type { RepoTab, RepoView } from './repo.svelte';
+  import { sectionOpen, toggleSection } from './sections.svelte';
 
   type At = { x: number; y: number };
   interface ItemOpts {
@@ -53,7 +57,15 @@
 
   let { repo }: { repo: RepoTab } = $props();
 
-  const closedSections = new SvelteSet<string>();
+  const views: { id: RepoView; label: string; icon: Component; command?: string }[] = [
+    { id: 'changes', label: 'Changes', icon: FileDiff, command: 'show-changes' },
+    { id: 'commits', label: 'History', icon: History, command: 'show-history' },
+    { id: 'pulls', label: 'Pull Requests', icon: GitPullRequest },
+    { id: 'branches', label: 'Branches', icon: GitFork },
+    { id: 'tree', label: 'Files', icon: FolderTree },
+    { id: 'contributors', label: 'Contributors', icon: Users },
+  ];
+
   const closedFolders = new SvelteSet<string>();
 
   // Pinned branches first (flat, by name), then the rest as a tree, alphabetical at every level.
@@ -104,7 +116,6 @@
     if (set.has(key)) set.delete(key);
     else set.add(key);
   }
-  const sectionOpen = (key: string) => !closedSections.has(key);
   const folderOpen = (key: string) => !closedFolders.has(key);
 
   function stashMenu(s: Stash, at?: { x: number; y: number }) {
@@ -180,21 +191,21 @@
 
   function counts(b: BranchRef): string {
     const parts = [];
-    if (b.ahead) parts.push(`${b.ahead}↑`);
-    if (b.behind) parts.push(`${b.behind}↓`);
+    if (b.ahead) parts.push(`↑${b.ahead}`);
+    if (b.behind) parts.push(`↓${b.behind}`);
     return parts.join(' ');
   }
 </script>
 
 {#snippet section(key: string, title: string, count: number, body: Snippet, extra?: Snippet)}
   <div class="section">
-    <div class="section-head">
-      <button class="section-toggle" aria-expanded={sectionOpen(key)} onclick={() => toggle(closedSections, key)}>
+    <div class="section-head" class:has-extra={!!extra}>
+      <button class="section-toggle" aria-expanded={sectionOpen(key)} onclick={() => toggleSection(key)}>
         <span class="section-title">{title}</span>
+        <span class="chev" class:open={sectionOpen(key)}>{#if sectionOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}</span>
         {#if !sectionOpen(key) && count}<span class="count">{count}</span>{/if}
-        <span class="chev">{#if sectionOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}</span>
       </button>
-      {#if extra}{@render extra()}{/if}
+      {#if extra}<span class="extra">{@render extra()}</span>{/if}
     </div>
     {#if sectionOpen(key)}{@render body()}{/if}
   </div>
@@ -220,7 +231,7 @@
     class="item"
     class:selected={!!oid && oid === selectedOid}
     class:current={opts.current}
-    style:padding-left="{8 + depth * 14}px"
+    style:padding-left="{10 + depth * 14}px"
     title={opts.title ?? label}
     onclick={opts.onclick ?? (() => oid && void repo.selectOid(oid))}
     ondblclick={opts.ondblclick}
@@ -291,7 +302,7 @@
 {/snippet}
 
 {#snippet folder(key: string, name: string, depth: number)}
-  <button class="item" style:padding-left="{8 + depth * 14}px" aria-expanded={folderOpen(key)} onclick={() => toggle(closedFolders, key)}>
+  <button class="item" style:padding-left="{10 + depth * 14}px" aria-expanded={folderOpen(key)} onclick={() => toggle(closedFolders, key)}>
     {#if folderOpen(key)}<FolderOpen size={14} strokeWidth={1.7} />{:else}<Folder size={14} strokeWidth={1.7} />{/if}
     <span class="label">{name}</span>
     <span class="chev">{#if folderOpen(key)}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}</span>
@@ -327,29 +338,22 @@
 {/if}
 
 <div class="repo-sidebar" class:dragging={drag?.moved}>
-  {#snippet workingBody()}
-    <button
-      class="item"
-      class:selected={repo.view === 'changes'}
-      title={withShortcut('Local Changes', acceleratorOf('show-changes'))}
-      onclick={() => (repo.view = 'changes')}
-    >
-      <FileDiff size={14} strokeWidth={1.7} />
-      <span class="label">Changes{#if repo.changeCount} ({repo.changeCount.toLocaleString()} {repo.changeCount === 1 ? 'file' : 'files'}){/if}</span>
-      {#if repo.changeCount}<span class="badge">{repo.changeCount.toLocaleString()}</span>{/if}
-    </button>
-    <!-- Back from Local Changes to the view tabs (Commits, Branches, …), at the last one shown. -->
-    <button
-      class="item"
-      class:selected={repo.view !== 'changes'}
-      title={withShortcut('History', acceleratorOf('show-history'))}
-      onclick={() => (repo.view = repo.lastView ?? 'commits')}
-    >
-      <History size={14} strokeWidth={1.7} />
-      <span class="label">History</span>
-    </button>
-  {/snippet}
-  {@render section('working', 'Working Copy', repo.changeCount, workingBody)}
+  <nav class="views" aria-label="Views">
+    {#each views as v (v.id)}
+      {@const Icon = v.icon}
+      <button
+        class="item view"
+        class:selected={repo.view === v.id}
+        aria-current={repo.view === v.id ? 'page' : undefined}
+        title={v.command ? withShortcut(v.label, acceleratorOf(v.command)) : v.label}
+        onclick={() => (repo.view = v.id)}
+      >
+        <Icon size={16} strokeWidth={1.7} />
+        <span class="label">{v.label}</span>
+        {#if v.id === 'changes' && repo.changeCount}<span class="hint" title="Changed files">{repo.changeCount.toLocaleString()}</span>{/if}
+      </button>
+    {/each}
+  </nav>
 
   {#if repo.error}<p class="error">{repo.error}</p>{/if}
 
@@ -365,14 +369,14 @@
       ><CirclePlus size={14} strokeWidth={1.7} /></button
     >
   {/snippet}
-  {@render section('branches', 'Local Branches', repo.refs?.branches.length ?? 0, branchBody, newBranch)}
+  {@render section('branches', 'Branches', repo.refs?.branches.length ?? 0, branchBody, newBranch)}
 
   {#snippet remotesBody()}
     {#each remotes as r (r.name)}
       {@const key = `remote:${r.name}`}
       <button
         class="item remote"
-        style:padding-left="8px"
+        style:padding-left="10px"
         title={r.url ?? r.name}
         aria-expanded={folderOpen(key)}
         onclick={() => toggle(closedFolders, key)}
@@ -478,16 +482,26 @@
     display: flex;
     flex-direction: column;
   }
-  .section {
-    margin-top: 10px;
+  .views {
+    margin-bottom: 8px;
   }
-  .section:first-child {
-    margin-top: 4px;
+  .item.view {
+    height: 30px;
+    gap: 9px;
+    padding-left: 10px;
+  }
+  .item.view.selected {
+    font-weight: 600;
+  }
+  .item.view.selected :global(svg) {
+    color: var(--accent);
+  }
+  .section {
+    margin-top: 8px;
   }
   .section-head {
     display: flex;
     align-items: center;
-    padding-right: 4px;
   }
   .section-toggle {
     flex: 1;
@@ -495,13 +509,11 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 26px;
-    padding: 0 6px;
+    height: 28px;
+    padding: 0 8px 0 10px;
     font: inherit;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
     color: var(--fg-muted);
     text-align: left;
     background: none;
@@ -513,17 +525,38 @@
     white-space: nowrap;
   }
   .section-toggle .chev {
-    margin-left: auto;
     display: flex;
+  }
+  /* An open section's arrow and buttons wait for the pointer or the keyboard. */
+  .section-toggle .chev.open,
+  .extra {
     opacity: 0;
   }
-  .section-head:hover .chev {
+  /* The buttons take the count's place. */
+  .section-head {
+    position: relative;
+  }
+  .extra {
+    position: absolute;
+    /* The icon ends where the items' counts and check marks do. */
+    right: 5px;
+    display: flex;
+    background: var(--bg-sidebar);
+  }
+  .section-head.has-extra:hover .count,
+  .section-head.has-extra:focus-within .count {
+    visibility: hidden;
+  }
+  .section-head:hover .chev.open,
+  .section-head:hover .extra,
+  .section-head:focus-within .chev.open,
+  .section-head:focus-within .extra {
     opacity: 1;
   }
   .count {
-    font-weight: 500;
-    letter-spacing: 0;
-    color: var(--fg-faint);
+    margin-left: auto;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
   .head-action {
     display: flex;
@@ -545,7 +578,7 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 27px;
+    height: 28px;
     padding-right: 8px;
     font: inherit;
     color: var(--fg);
@@ -637,9 +670,6 @@
   .item.selected {
     background: var(--bg-active);
   }
-  .item.current {
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
   .item :global(svg) {
     flex: none;
     color: var(--fg-muted);
@@ -659,26 +689,12 @@
     white-space: nowrap;
   }
   .current .label {
-    font-weight: 500;
+    font-weight: 600;
   }
   .hint {
     flex: none;
     font-size: 11.5px;
     color: var(--fg-muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .badge {
-    flex: none;
-    min-width: 18px;
-    padding: 0 6px;
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 18px;
-    text-align: center;
-    color: #fff;
-    background: var(--status-added);
-    border-radius: 9px;
-    box-sizing: border-box;
     font-variant-numeric: tabular-nums;
   }
   .none {

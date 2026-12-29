@@ -10,8 +10,8 @@
   import Splitter from '../ui/Splitter.svelte';
   import BlobView from './BlobView.svelte';
 
-  /** `reveal` selects that file (from Quick Launch); `revealed` is called once it has. */
-  let { repoId, oid, reveal = null, revealed }: { repoId: number; oid: string; reveal?: string | null; revealed?: () => void } = $props();
+  /** `label` names the commit. `reveal` selects that file (from Quick Launch); `revealed` is called once it has. */
+  let { repoId, oid, label = null, reveal = null, revealed }: { repoId: number; oid: string; label?: string | null; reveal?: string | null; revealed?: () => void } = $props();
 
   $effect(() => {
     if (!reveal) return;
@@ -59,6 +59,7 @@
 
 <div class="tree">
   <div class="side" style:width="{panes.fileList}px">
+    {#if label}<div class="where" title="The files at this commit">{label}</div>{/if}
     <div class="side-head">
       <input type="search" placeholder="Filter files" bind:value={filter} />
       <ViewToggle bind:mode />
@@ -106,13 +107,18 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 6px;
-    border-bottom: 1px solid var(--border);
+    padding: 8px 8px 4px;
   }
   .side-head input {
     flex: 1;
     min-width: 0;
     height: 24px;
+  }
+  .where {
+    flex: none;
+    padding: 10px 12px 2px;
+    font-size: 12px;
+    color: var(--fg-muted);
   }
   .side-list {
     flex: 1;

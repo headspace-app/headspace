@@ -1,7 +1,7 @@
 <script lang="ts">
-  // A branch, remote branch or tag label, the same in the commit list and details. The
-  // current branch (and a detached HEAD) is blue, other branches purple, remote branches
-  // orange, tags yellow.
+  // A branch, remote branch or tag label, the same in the commit list and details. A quiet
+  // chip whose mark has the ref's color: the current branch (and a detached HEAD) blue, other
+  // branches purple, remote branches orange, tags yellow.
   import { Check, Tag } from '@lucide/svelte';
   import type { RefLabel } from '../ipc';
 
@@ -9,45 +9,37 @@
 </script>
 
 <span class="pill {label.kind}" class:current={label.current} title={label.name}>
-  {#if label.current}<Check size={11} strokeWidth={3} />{:else if label.kind === 'tag'}<Tag size={11} />{/if}
+  {#if label.current}<Check size={11} strokeWidth={3} />{:else if label.kind === 'tag'}<Tag size={11} />{:else}<span class="dot"></span>{/if}
   <span class="name">{label.name}</span>
 </span>
 
 <style>
-  /* The tint and outline are layers of the ref's own color at low opacity (not
-     color-mix(), which some system webviews leave out when given variables). */
   .pill {
     --c: var(--ref-other);
-    position: relative;
-    isolation: isolate;
     flex: none;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     max-width: 220px;
     height: 18px;
-    padding: 0 6px;
-    font-size: 11.5px;
-    color: var(--c);
-    border-radius: 4px;
+    padding: 0 7px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--fg);
+    background: var(--bg-pill);
+    border-radius: 5px;
     box-sizing: border-box;
   }
-  .pill::before,
-  .pill::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    pointer-events: none;
+  .pill :global(svg) {
+    flex: none;
+    color: var(--c);
   }
-  .pill::before {
+  .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
     background: var(--c);
-    opacity: 0.16;
-  }
-  .pill::after {
-    border: 1px solid var(--c);
-    opacity: 0.45;
+    border-radius: 50%;
   }
   .branch {
     --c: var(--ref-other);

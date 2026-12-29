@@ -1,4 +1,5 @@
-// Workspaces: named sets of open tabs. The tab bar's workspace button opens this menu.
+// Workspaces: named sets of open tabs. The button at the foot of the sidebar opens this
+// menu; it is also in the toolbar's More menu.
 import { confirmAction } from '../ui/confirm';
 import { form } from '../ui/form.svelte';
 import { popup, type MenuEntry } from '../ui/menu';
@@ -34,14 +35,17 @@ export async function deleteWorkspace(id = workspace.current) {
   if (ok) await workspace.deleteWorkspace(id);
 }
 
-export function workspaceMenu(at: { x: number; y: number }) {
+export function workspaceEntries(): MenuEntry[] {
   const list = [...workspace.workspaces].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
-  const entries: MenuEntry[] = [
+  return [
     ...list.map((w) => ({ label: w.name, checked: w.id === workspace.current, action: () => void workspace.switchWorkspace(w.id) })),
     'separator',
     { label: 'New Workspace…', action: () => void newWorkspace() },
     { label: `Rename “${workspace.currentName}”…`, action: () => void renameWorkspace() },
     { label: `Delete “${workspace.currentName}”…`, enabled: workspace.workspaces.length > 1, action: () => void deleteWorkspace() },
   ];
-  void popup(entries, at);
+}
+
+export function workspaceMenu(at: { x: number; y: number }) {
+  void popup(workspaceEntries(), at);
 }

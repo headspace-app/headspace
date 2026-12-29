@@ -6,7 +6,11 @@ interface Panes {
   sidebar: number;
   /** Height of the commit list above the details. */
   commitList: number;
-  /** Width of the commit info next to its diff. */
+  /** Width of the commit list beside the details. */
+  commitListWidth: number;
+  /** Height of the commit info over its diff (details on the right). */
+  commitInfoHeight: number;
+  /** Width of the commit info next to its diff (details below). */
   commitInfo: number;
   /** Width of file lists next to diffs. */
   fileList: number;
@@ -18,7 +22,7 @@ interface Panes {
   pullList: number;
 }
 
-const defaults: Panes = { sidebar: 240, commitList: 400, commitInfo: 420, fileList: 300, changesList: 340, unstagedShare: 0.5, pullList: 380 };
+const defaults: Panes = { sidebar: 228, commitList: 400, commitListWidth: 372, commitInfoHeight: 330, commitInfo: 420, fileList: 300, changesList: 340, unstagedShare: 0.5, pullList: 380 };
 
 function load(): Panes {
   try {

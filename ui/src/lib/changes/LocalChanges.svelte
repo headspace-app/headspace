@@ -9,7 +9,7 @@
   import DiffView from '../diff/DiffView.svelte';
   import type { DiffTarget } from '../diff/target';
   import FileList from '../files/FileList.svelte';
-  import ViewToggle from '../files/ViewToggle.svelte';
+  import { fileListPrefs } from '../files/prefs.svelte';
   import type { LineAction, LineRef, StatusFile } from '../ipc';
   import * as ipc from '../ipc';
   import type { RepoTab } from '../repo/repo.svelte';
@@ -22,11 +22,10 @@
   import ConflictPanel from './ConflictPanel.svelte';
   import { discardMessage, ignorePatterns, pickAfterChange } from './changes';
   import { changesPrefs, setShowUntracked } from './prefs.svelte';
-  import { Eye, EyeOff, Minus, Plus, Trash2, TriangleAlert } from '@lucide/svelte';
+  import { Ellipsis, TriangleAlert } from '@lucide/svelte';
 
   let { repo }: { repo: RepoTab } = $props();
 
-  let mode = $state<'tree' | 'list'>('tree');
   let column = $state(600);
 
   const untrackedCount = $derived(repo.status.unstaged.filter((f) => f.status === 'untracked').length);
@@ -112,6 +111,27 @@
 
   $effect(() => dragStop);
 
+  /** The ⋯ menu over a file list. */
+  function listMenu(e: MouseEvent, isStaged: boolean) {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const entries: MenuEntry[] = [
+      { label: 'Show as List', checked: fileListPrefs.mode === 'list', action: () => (fileListPrefs.mode = 'list') },
+      { label: 'Show as Tree', checked: fileListPrefs.mode === 'tree', action: () => (fileListPrefs.mode = 'tree') },
+    ];
+    if (!isStaged)
+      entries.push(
+        'separator',
+        {
+          label: `Show Untracked Files${untrackedCount ? ` (${untrackedCount.toLocaleString()})` : ''}`,
+          checked: changesPrefs.showUntracked,
+          action: () => setShowUntracked(!changesPrefs.showUntracked),
+        },
+        'separator',
+        { label: 'Discard All…', enabled: !!unstaged.length && !repo.busy, action: () => void discard(unstaged.filter((f) => f.status !== 'conflicted')) },
+      );
+    void popup(entries, { x: box.left, y: box.bottom + 4 });
+  }
+
   function menu(f: StatusFile, isStaged: boolean) {
     const entries: MenuEntry[] = isStaged
       ? [{ label: 'Unstage', action: () => void repo.unstage([f.path]) }]
@@ -162,7 +182,7 @@
     onactivate={(f: StatusFile) => f.status !== 'conflicted' && void (isStaged ? repo.unstage([f.path]) : repo.stage([f.path]))}
     oncontext={(f: StatusFile) => menu(f, isStaged)}
     ondrag={(fs: StatusFile[], e: PointerEvent) => dragStart(fs, isStaged ? 'staged' : 'unstaged', e)}
-    {mode}
+    mode={fileListPrefs.mode}
   >
     {#snippet badge(f: StatusFile)}<StatusBadge status={f.status} />{/snippet}
   </FileList>
@@ -200,35 +220,19 @@
     {/if}
     <section style:flex="{panes.unstagedShare} 1 0" data-drop="unstaged" class:drop={drag?.over === 'unstaged'}>
       <div class="head">
-        <span class="title">Unstaged Files</span>
+        <span class="title">Unstaged</span>
         <span class="count">{unstaged.length.toLocaleString()}</span>
         {#if !changesPrefs.showUntracked && untrackedCount}
           <span class="count untracked" title="{untrackedCount.toLocaleString()} untracked files are hidden">+{untrackedCount.toLocaleString()} untracked</span>
         {/if}
         <span class="grow"></span>
         <button
-          class="icon-toggle"
-          class:off={!changesPrefs.showUntracked}
-          title={changesPrefs.showUntracked ? 'Hide Untracked Files' : `Show Untracked Files${untrackedCount ? ` (${untrackedCount.toLocaleString()} hidden)` : ''}`}
-          aria-pressed={!changesPrefs.showUntracked}
-          onclick={() => setShowUntracked(!changesPrefs.showUntracked)}
-          >{#if changesPrefs.showUntracked}<Eye size={14} strokeWidth={1.7} />{:else}<EyeOff size={14} strokeWidth={1.7} />{/if}</button
-        >
-        <ViewToggle bind:mode />
-        <button
-          class="btn small all"
-          disabled={!unstaged.length || repo.busy}
-          onclick={() => discard(unstaged.filter((f) => f.status !== 'conflicted'))}
-          aria-label="Discard All…"
-          title="Discard all unstaged changes"><Trash2 size={13} strokeWidth={1.8} /><span class="label">Discard All…</span></button
-        >
-        <button
-          class="btn small all"
+          class="tool link"
           disabled={!unstaged.length || repo.busy}
           onclick={() => repo.stage(paths(unstaged.filter((f) => f.status !== 'conflicted')))}
-          aria-label="Stage All"
-          title="Stage every file except unresolved conflicts"><Plus size={13} strokeWidth={1.8} /><span class="label">Stage All</span></button
+          title="Stage every file except unresolved conflicts">Stage All</button
         >
+        <button class="tool" title="Unstaged files options" aria-label="Unstaged files options" aria-haspopup="menu" onclick={(e) => listMenu(e, false)}><Ellipsis size={15} strokeWidth={1.8} /></button>
       </div>
       <div class="files">
         {#if unstaged.length}{@render list(unstaged, false)}{:else}<p class="empty">{untrackedCount && !changesPrefs.showUntracked ? 'Only untracked files (hidden)' : 'No unstaged changes'}</p>{/if}
@@ -242,17 +246,12 @@
       onchange={(s) => setPane('unstagedShare', Math.min(0.9, Math.max(0.1, s / Math.max(1, column))))}
     />
     <section style:flex="{1 - panes.unstagedShare} 1 0" data-drop="staged" class:drop={drag?.over === 'staged'}>
-      <div class="head short">
-        <span class="title">Staged Files</span>
+      <div class="head">
+        <span class="title">Staged</span>
         <span class="count">{staged.length.toLocaleString()}</span>
         <span class="grow"></span>
-        <button
-          class="btn small all"
-          disabled={!staged.length || repo.busy}
-          onclick={() => repo.unstage(paths(staged))}
-          aria-label="Unstage All"
-          title="Unstage every file"><Minus size={13} strokeWidth={1.8} /><span class="label">Unstage All</span></button
-        >
+        <button class="tool link" disabled={!staged.length || repo.busy} onclick={() => repo.unstage(paths(staged))} title="Unstage every file">Unstage All</button>
+        <button class="tool" title="Staged files options" aria-label="Staged files options" aria-haspopup="menu" onclick={(e) => listMenu(e, true)}><Ellipsis size={15} strokeWidth={1.8} /></button>
       </div>
       <div class="files">
         {#if staged.length}{@render list(staged, true)}{:else}<p class="empty">Stage files to commit them</p>{/if}
@@ -275,21 +274,6 @@
 </div>
 
 <style>
-  .icon-toggle {
-    display: flex;
-    padding: 3px;
-    color: var(--fg-muted);
-    background: none;
-    border: none;
-    border-radius: 5px;
-  }
-  .icon-toggle:hover {
-    color: var(--fg);
-    background: var(--bg-hover);
-  }
-  .icon-toggle.off {
-    color: var(--accent);
-  }
   .local {
     height: 100%;
     display: flex;
@@ -360,12 +344,10 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 30px;
-    padding: 0 6px 0 12px;
-    border-bottom: 1px solid var(--border);
+    height: 40px;
+    padding: 4px 8px 0 18px;
     white-space: nowrap;
-    /* The buttons below fit the column: icons only when it's narrow, with labels when there's room. */
-    container-type: inline-size;
+    box-sizing: border-box;
   }
   .title {
     min-width: 0;
@@ -373,39 +355,11 @@
     text-overflow: ellipsis;
     font-weight: 600;
   }
-  .all {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 0 6px;
-  }
-  .all :global(svg) {
-    flex: none;
-  }
-  /* Narrow by default (also where container queries aren't supported): icon only, and the
-     hidden-untracked note is left to its tooltip on the eye button. */
-  .all .label,
   .untracked {
-    display: none;
-  }
-  /* Staged Files has one button, so its label fits much sooner. */
-  @container (min-width: 230px) {
-    .short .all {
-      padding: 0 8px 0 6px;
-    }
-    .short .all .label {
-      display: inline;
-    }
-  }
-  @container (min-width: 440px) {
-    .all {
-      padding: 0 8px 0 6px;
-    }
-    .all .label,
-    .untracked {
-      display: inline;
-    }
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
   }
   .count {
     color: var(--fg-muted);

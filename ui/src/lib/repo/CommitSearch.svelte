@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Searches commits by subject, author name or email, or SHA. It sits at the end of the view
-  // tabs row and filters only the commit list. Enter selects the next match (Shift+Enter the
+  // Searches commits by subject, author name or email, or SHA. It is the last
+  // thing in the toolbar and filters only the commit list. Enter selects the next match (Shift+Enter the
   // previous one, switching to Commits if needed), Escape clears. ⌘F / Ctrl+F focuses it.
   import { Search, X } from '@lucide/svelte';
   import { withShortcut } from '../accelerator';
@@ -57,18 +57,17 @@
 
 <style>
   .search {
-    flex: 0 1 300px;
-    min-width: 160px;
-    margin-left: auto;
+    flex: 0 1 220px;
+    min-width: 110px;
     display: flex;
     align-items: center;
     gap: 6px;
     height: 30px;
-    padding: 0 8px;
+    padding: 0 9px;
     color: var(--fg-muted);
-    background: var(--bg-chip);
-    border: 1px solid var(--border);
-    border-radius: 7px;
+    background: var(--bg-field);
+    border: 1px solid transparent;
+    border-radius: 8px;
     box-sizing: border-box;
   }
   .search:focus-within {

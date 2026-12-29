@@ -7,7 +7,11 @@
   import type { RepoChanged } from './lib/ipc';
   import { isMac, isWindows } from './lib/platform';
   import { popup, type MenuEntry } from './lib/ui/menu';
+  import { Settings } from '@lucide/svelte';
+  import { withShortcut } from './lib/accelerator';
   import Sidebar from './lib/layout/Sidebar.svelte';
+  import WindowLead from './lib/layout/WindowLead.svelte';
+  import WorkspaceSwitcher from './lib/layout/WorkspaceSwitcher.svelte';
   import TabBar from './lib/layout/TabBar.svelte';
   import Toolbar from './lib/layout/Toolbar.svelte';
   import { chooseAndOpen, editIdentity } from './lib/manager/actions';
@@ -57,11 +61,12 @@
     'open-repository': () => void chooseAndOpen(),
     'clone-repository': () => (cloneOpen = true),
     'toggle-sidebar': () => (sidebarVisible = !sidebarVisible),
+    'toggle-details': () => void settings.setCommitDetails().catch((e) => (workspace.message = `Could not save settings: ${e}`)),
     'show-changes': () => {
       if (repo) repo.view = 'changes';
     },
     'show-history': () => {
-      if (repo) repo.view = repo.lastView ?? 'commits';
+      if (repo) repo.view = 'commits';
     },
     find: () => {
       if (!repo) return;
@@ -187,38 +192,44 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+{#snippet lead()}
+  <WindowLead {sidebarVisible} ontoggle={() => runCommand(handlers, 'toggle-sidebar')} onmenu={appMenu} />
+{/snippet}
+
 <div class="window">
-  <TabBar {tabs} onclose={(id) => workspace.closeTab(id)} onchange={() => workspace.persist()} onmenu={appMenu} />
-  <Toolbar
-    {repo}
-    sidebarWidth={sidebarVisible ? panes.sidebar : null}
-    onQuickLaunch={() => runCommand(handlers, 'quick-launch')}
-    onSettings={() => runCommand(handlers, 'settings')}
-    onStash={() => (stashOpen = true)}
-  />
-  {#if settings.warning || gitProblem || workspace.message}
-    <div class="warning">
-      <span>{settings.warning ?? gitProblem ?? workspace.message}</span>
-      <button
-        class="btn"
-        onclick={() => {
-          if (settings.warning) settings.warning = null;
-          else if (gitProblem) gitProblem = null;
-          else workspace.message = null;
-        }}>Dismiss</button
-      >
-    </div>
+  {#if sidebarVisible}
+    <Sidebar width={panes.sidebar} header={lead}>
+      {#if repo}
+        {#key repo}<RepoSidebar {repo} />{/key}
+      {:else}
+        <ManagerSidebar />
+      {/if}
+      {#snippet footer()}
+        <WorkspaceSwitcher />
+        <button class="tool" title={withShortcut('Preferences', acceleratorOf('settings'))} aria-label="Preferences" onclick={() => runCommand(handlers, 'settings')}
+          ><Settings size={16} strokeWidth={1.7} /></button
+        >
+      {/snippet}
+    </Sidebar>
+    <Splitter axis="x" size={panes.sidebar} min={180} max={480} onchange={(s) => setPane('sidebar', s)} />
   {/if}
-  <div class="body">
-    {#if sidebarVisible}
-      <Sidebar width={panes.sidebar}>
-        {#if repo}
-          {#key repo}<RepoSidebar {repo} />{/key}
-        {:else}
-          <ManagerSidebar />
-        {/if}
-      </Sidebar>
-      <Splitter axis="x" size={panes.sidebar} min={180} max={480} onchange={(s) => setPane('sidebar', s)} />
+  <div class="main">
+    <Toolbar {repo} lead={sidebarVisible ? null : lead} oncommand={(id) => runCommand(handlers, id)} />
+    {#if tabs.list.length > 1}
+      <TabBar {tabs} onclose={(id) => workspace.closeTab(id)} onchange={() => workspace.persist()} />
+    {/if}
+    {#if settings.warning || gitProblem || workspace.message}
+      <div class="warning">
+        <span>{settings.warning ?? gitProblem ?? workspace.message}</span>
+        <button
+          class="btn"
+          onclick={() => {
+            if (settings.warning) settings.warning = null;
+            else if (gitProblem) gitProblem = null;
+            else workspace.message = null;
+          }}>Dismiss</button
+        >
+      </div>
     {/if}
     <main class="content">
       {#if repo}
@@ -244,17 +255,17 @@
 <style>
   .window {
     display: flex;
-    flex-direction: column;
     height: 100%;
   }
-  .body {
+  .main {
     flex: 1;
-    min-height: 0;
+    min-width: 0;
     display: flex;
+    flex-direction: column;
   }
   .content {
     flex: 1;
-    min-width: 0;
+    min-height: 0;
     overflow: hidden;
   }
   .warning {

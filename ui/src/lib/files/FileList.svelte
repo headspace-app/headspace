@@ -14,6 +14,8 @@
     mode: 'tree' | 'list';
     /** Drawn before the file icon (status badges). */
     badge?: Snippet<[T]>;
+    /** Drawn at the end of a file's row (line counts). */
+    trail?: Snippet<[T]>;
     /** Folders start collapsed (large trees). */
     collapsed?: boolean;
     /** Double-click, Enter or Space on a file. */
@@ -23,7 +25,7 @@
     /** A press on a file or folder that may become a drag: the files it would carry. */
     ondrag?: (items: T[], e: PointerEvent) => void;
   }
-  let { items, pathOf, selected, onselect, mode, badge, collapsed = false, onactivate, oncontext, ondrag }: Props = $props();
+  let { items, pathOf, selected, onselect, mode, badge, trail, collapsed = false, onactivate, oncontext, ondrag }: Props = $props();
 
   /** Every file in a folder, open or not. */
   function leaves(nodes: TreeNode<T>[]): T[] {
@@ -70,7 +72,7 @@
 
   // Only the rows in view (and some around) are drawn: a checkout of a big project can
   // list tens of thousands of files. The list scrolls with whatever scrolls around it.
-  const ROW = 24;
+  const ROW = 28;
   const OVERSCAN = 30;
   let host = $state<HTMLDivElement>();
   let scroller = $state<HTMLElement | null>(null);
@@ -165,9 +167,10 @@
     title={path}
   >
     {#if badge}{@render badge(item)}{/if}
-    <File size={14} strokeWidth={1.6} />
+    {#if !badge}<File size={14} strokeWidth={1.6} />{/if}
     <span class="name">{label}</span>
     {#if hint}<span class="hint">{hint}</span>{/if}
+    {#if trail}<span class="trail">{@render trail(item)}</span>{/if}
   </div>
 {/snippet}
 
@@ -209,21 +212,23 @@
   .folder {
     display: flex;
     align-items: center;
-    gap: 6px;
-    height: 24px;
+    gap: 8px;
+    height: 28px;
+    margin: 0 8px;
     padding-right: 8px;
     white-space: nowrap;
+    border-radius: 7px;
+    box-sizing: border-box;
   }
   .file:hover,
   .folder:hover {
     background: var(--bg-hover);
   }
   .file.selected {
-    background: var(--selection-inactive);
+    background: var(--bg-active);
   }
   .files:focus-within .file.selected {
-    color: var(--selection-fg);
-    background: var(--selection);
+    background: var(--row-selected);
   }
   .name {
     overflow: hidden;
@@ -235,11 +240,21 @@
     color: var(--fg-muted);
     font-size: 12px;
   }
-  .files:focus-within .file.selected .hint {
-    color: inherit;
-    opacity: 0.8;
+  /* The name keeps its room before the folder does. */
+  .file .name {
+    flex: 0 1 auto;
   }
-  .folder :global(.folder-icon) {
-    color: var(--status-renamed);
+  .file .hint {
+    flex: 0 9999 auto;
+  }
+  .trail {
+    flex: none;
+    margin-left: auto;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .folder :global(svg) {
+    flex: none;
+    color: var(--fg-muted);
   }
 </style>

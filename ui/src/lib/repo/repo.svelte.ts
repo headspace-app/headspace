@@ -51,20 +51,8 @@ export class RepoTab {
   /** Widest graph row in lanes. */
   maxWidth = $state(1);
   historyLoaded = $state(false);
-  #view = $state<RepoView>('commits');
-  #lastView = $state<Exclude<RepoView, 'changes'>>('commits');
-  /** What the content area shows: Local Changes or one of the view tabs. */
-  get view(): RepoView {
-    return this.#view;
-  }
-  set view(v: RepoView) {
-    this.#view = v;
-    if (v !== 'changes') this.#lastView = v;
-  }
-  /** The view tab last shown (where the sidebar's History item goes back to). */
-  get lastView() {
-    return this.#lastView;
-  }
+  /** What the content area shows: one of the sidebar's views. */
+  view = $state<RepoView>('commits');
   /** The commit search: filters the commit list (subject, author name or email, SHA). */
   filter = $state('');
   /** Commit list rows matching `filter`, in list order; null when not filtering. */

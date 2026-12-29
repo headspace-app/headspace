@@ -1,9 +1,10 @@
 <script lang="ts">
-  // The left side of the commit pane: subject, author and committer, date, SHA, parents, refs,
-  // message body, then the changed files; the selected file's diff shows to the right.
+  // The commit pane's info: subject, author, date and SHA, then whatever else the commit has
+  // (committer, parents, refs, message body) and the changed files.
   import Linked from '../pulls/Linked.svelte';
   import { Copy } from '@lucide/svelte';
   import { writeText } from '../clipboard';
+  import { fileListPrefs } from '../files/prefs.svelte';
   import FileList from '../files/FileList.svelte';
   import ViewToggle from '../files/ViewToggle.svelte';
   import { longDate, shortSha } from '../format';
@@ -30,52 +31,41 @@
     void popup([...entries, 'separator', { label: 'Copy Path', action: () => void writeText(f.path) }]);
   }
 
-  let mode = $state<'tree' | 'list'>('tree');
-
   const sameSignature = (a: Signature, b: Signature) => a.name === b.name && a.email === b.email && a.time === b.time;
   const totals = $derived(
     details.files.reduce((t, f) => ({ add: t.add + f.additions, del: t.del + f.deletions }), { add: 0, del: 0 }),
   );
 </script>
 
-{#snippet person(label: string, s: Signature)}
-  <dt>{label}</dt>
-  <dd class="person">
-    <Avatar name={s.name} email={s.email} size={16} />
-    <span class="name">{s.name}</span>
-    <span class="muted email">{s.email}</span>
-  </dd>
-{/snippet}
 
 <div class="info">
   <div class="top">
     <div class="subject selectable"><Linked text={details.summary} issues={repo.issuesUrl} /></div>
 
-    <dl>
-      {@render person('Author', details.author)}
-      {#if !sameSignature(details.author, details.committer)}{@render person('Committer', details.committer)}{/if}
-      <dt>Date</dt>
-      <dd>{longDate(details.author.time, details.author.offsetMinutes)}</dd>
-      <dt>SHA</dt>
-      <dd class="sha">
-        <span class="mono selectable">{shortSha(details.oid)}</span>
-        <button class="copy" title="Copy full SHA" onclick={() => void writeText(details.oid)}><Copy size={12} /></button>
-      </dd>
-      {#if details.parents.length}
-        <dt>{details.parents.length > 1 ? 'Parents' : 'Parent'}</dt>
-        <dd>
-          {#each details.parents as p (p)}
-            <button class="link mono" onclick={() => void repo.selectOid(p)}>{shortSha(p)}</button>{' '}
-          {/each}
-        </dd>
-      {/if}
-      {#if details.refs.length}
-        <dt>Refs</dt>
-        <dd class="refs">{#each details.refs as label (label.kind + label.name)}<RefPill {label} />{/each}</dd>
-      {/if}
-    </dl>
+    <div class="byline">
+      <Avatar name={details.author.name} email={details.author.email} size={30} />
+      <div class="who">
+        <span class="name" title={details.author.email}><b>{details.author.name}</b> <span class="muted">{details.author.email}</span></span>
+        <span class="muted">{longDate(details.author.time, details.author.offsetMinutes)}</span>
+      </div>
+      <button class="tool sha" title="Copy full SHA" aria-label="Copy full SHA {shortSha(details.oid)}" onclick={() => void writeText(details.oid)}
+        ><span class="mono">{shortSha(details.oid)}</span><Copy size={13} /></button
+      >
+    </div>
 
+    {#if details.refs.length}
+      <div class="refs">{#each details.refs as label (label.kind + label.name)}<RefPill {label} />{/each}</div>
+    {/if}
     {#if details.body}<div class="body selectable"><Linked text={details.body} issues={repo.issuesUrl} /></div>{/if}
+    <div class="facts">
+      {#if !sameSignature(details.author, details.committer)}
+        <span title={longDate(details.committer.time, details.committer.offsetMinutes)}><span class="muted">Committed by</span> {details.committer.name}, {longDate(details.committer.time, details.committer.offsetMinutes)}</span>
+      {/if}
+      {#if details.parents.length}<span>
+        <span class="muted">{details.parents.length > 1 ? 'Parents' : 'Parent'}</span>
+        {#each details.parents as p (p)}<button class="link mono" title="Go to this commit" onclick={() => void repo.selectOid(p)}>{shortSha(p)}</button>{' '}{/each}
+      </span>{/if}
+    </div>
   </div>
 
   <div class="files-head">
@@ -83,7 +73,7 @@
       {details.files.length.toLocaleString()} {details.files.length === 1 ? 'file' : 'files'}
       {#if details.files.length}<span class="add">+{totals.add.toLocaleString()}</span> <span class="del">−{totals.del.toLocaleString()}</span>{/if}
     </span>
-    <ViewToggle bind:mode />
+    <ViewToggle bind:mode={fileListPrefs.mode} />
   </div>
   <div class="files">
     {#if details.files.length === 0}
@@ -95,9 +85,10 @@
         {selected}
         onselect={(f: FileChange) => onselect(f.path)}
         oncontext={(f: FileChange) => fileMenu(f)}
-        {mode}
+        mode={fileListPrefs.mode}
       >
         {#snippet badge(f: FileChange)}<StatusBadge status={f.status} />{/snippet}
+        {#snippet trail(f: FileChange)}{#if f.additions || f.deletions}<span class="add">+{f.additions.toLocaleString()}</span> <span class="del">−{f.deletions.toLocaleString()}</span>{/if}{/snippet}
       </FileList>
     {/if}
   </div>
@@ -114,45 +105,51 @@
     flex: none;
     max-height: 55%;
     overflow: auto;
-    padding: 12px 14px 10px;
-    border-bottom: 1px solid var(--border);
+    padding: 18px 20px 10px;
   }
   .subject {
-    font-size: 14px;
+    font-size: 17px;
     font-weight: 600;
     line-height: 1.35;
+    overflow-wrap: anywhere;
   }
-  dl {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 5px 12px;
-    align-items: center;
-    margin: 10px 0 0;
-    font-size: 12.5px;
-  }
-  dt {
-    color: var(--fg-muted);
-  }
-  dd {
-    margin: 0;
-    min-width: 0;
+  .byline {
     display: flex;
     align-items: center;
-    gap: 6px;
-    overflow: hidden;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .who {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
     white-space: nowrap;
   }
-  .person .name {
-    flex: none;
-  }
-  .email {
-    min-width: 0;
+  .who span {
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .name b {
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .sha {
+    margin-right: 0;
+  }
   .refs {
+    display: flex;
     flex-wrap: wrap;
     gap: 4px;
+    margin-top: 10px;
+  }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-top: 10px;
+    font-size: 12px;
   }
   .muted {
     color: var(--fg-muted);
@@ -165,18 +162,6 @@
     user-select: text;
     -webkit-user-select: text;
     cursor: text;
-  }
-  .copy {
-    display: flex;
-    padding: 2px;
-    color: var(--fg-muted);
-    background: none;
-    border: none;
-    border-radius: 4px;
-  }
-  .copy:hover {
-    color: var(--fg);
-    background: var(--bg-hover);
   }
   .link {
     padding: 0;
@@ -203,22 +188,23 @@
     align-items: center;
     justify-content: space-between;
     height: 30px;
-    padding: 0 6px 0 14px;
+    padding: 0 16px 0 20px;
     font-size: 12px;
+    font-weight: 600;
     color: var(--fg-muted);
-    border-bottom: 1px solid var(--border);
   }
   .add {
     margin-left: 6px;
-    color: var(--status-added);
+    color: var(--success);
   }
   .del {
-    color: var(--status-deleted);
+    color: var(--danger);
   }
   .files {
     flex: 1;
     min-height: 0;
     overflow: auto;
+    padding: 0 6px;
   }
   .empty {
     padding: 12px 14px;

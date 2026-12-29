@@ -155,12 +155,10 @@
   .box {
     flex: none;
     padding: 10px 12px 12px;
-    border-top: 1px solid var(--border);
-    background: var(--bg);
   }
   .fields {
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
     overflow: hidden;
   }
   .fields:focus-within {
@@ -169,7 +167,6 @@
   .subject-row {
     display: flex;
     align-items: center;
-    border-bottom: 1px solid var(--border);
   }
   .subject,
   .body {
@@ -180,13 +177,15 @@
     background: transparent;
   }
   .subject {
-    height: 30px;
+    height: 36px;
+    padding: 0 12px;
     font-weight: 500;
   }
   .body {
     display: block;
     resize: vertical;
-    min-height: 54px;
+    min-height: 64px;
+    padding: 2px 12px 10px;
     font-family: inherit;
   }
   .recent {
@@ -220,6 +219,12 @@
     align-items: center;
     gap: 12px;
     margin-top: 10px;
+  }
+  .actions .btn {
+    height: 30px;
+    padding: 0 16px;
+    font-weight: 600;
+    border-radius: 8px;
   }
   label {
     display: flex;
