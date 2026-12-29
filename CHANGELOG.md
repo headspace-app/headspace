@@ -24,6 +24,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 ### Fixes
 
 - Text boxes for longer text (messages in dialogs, rewording in an interactive rebase) open at their full height instead of one line.
+- The selected pull request in the list is readable (it was dark text on blue).
 - In the conflict resolver, the lines of a conflict line up with the code around them.
 
 ## [0.2.1] - 2026-12-25

@@ -23,6 +23,13 @@
   <img src="https://img.shields.io/badge/Rust-2024-2563eb?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024 edition" />
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/screenshots/history-dark.png" />
+    <img src="./docs/screenshots/history.png" alt="Headspace showing a repository's history: the commit list, and the selected commit's details and diff" width="960" />
+  </picture>
+</p>
+
 ## About
 
 Headspace is a free, open-source Git client for macOS, Windows and Linux, built with Rust, Tauri and Svelte.
@@ -40,6 +47,13 @@ Repository work runs in Rust. Headspace reads with libgit2 and makes changes wit
 - **Organize repositories:** A Repository Manager with folders, status badges and drag and drop, workspaces for sets of open tabs, and Quick Launch (`⌘P` on macOS, `Ctrl+P` elsewhere) for commands, branches, files and commits.
 - **Make it yours:** Light, dark or system theme, text size, diff options, your terminal app, and any keyboard shortcut. Export and import shortcuts.
 - **Stay up to date:** Headspace checks for new versions once a day and installs them on restart.
+
+## Screenshots
+
+| | |
+| :---: | :---: |
+| <img src="./docs/screenshots/changes.png" alt="Changes: unstaged and staged files, a commit message, and the diff of a staged file" /><br />Stage files, hunks or lines, and commit | <img src="./docs/screenshots/conflicts.png" alt="Conflict resolver: both sides of each conflict, with the result below" /><br />Resolve conflicts line by line |
+| <img src="./docs/screenshots/interactive-rebase.png" alt="Interactive rebase: a list of commits to pick, reword or squash" /><br />Reorder, reword and squash commits | <img src="./docs/screenshots/quick-launch.png" alt="Quick Launch, in dark mode: matching branches, files and commits" /><br />Find anything with Quick Launch |
 
 ## Supported platforms
 

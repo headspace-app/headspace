@@ -182,8 +182,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 40px;
-    padding: 0 12px;
+    height: 42px;
+    padding: 0 12px 0 18px;
     border-bottom: 1px solid var(--border);
   }
   .repo-name {
@@ -192,8 +192,7 @@
   .segmented {
     display: flex;
     padding: 2px;
-    background: var(--bg-chip);
-    border: 1px solid var(--border);
+    background: var(--bg-field);
     border-radius: 7px;
   }
   .segmented button {
@@ -207,8 +206,10 @@
     border-radius: 5px;
   }
   .segmented button.on {
+    font-weight: 500;
     color: var(--fg);
-    background: var(--bg-active);
+    background: var(--bg-segment);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   }
   .filter {
     display: flex;
@@ -269,13 +270,12 @@
     align-items: flex-start;
     gap: 8px;
     width: 100%;
-    padding: 7px 12px;
+    padding: 9px 12px 9px 18px;
     font: inherit;
     color: var(--fg);
     text-align: left;
     background: none;
     border: none;
-    border-bottom: 1px solid var(--border);
   }
   .row :global(.icon) {
     margin-top: 1px;
@@ -284,10 +284,10 @@
     background: var(--bg-hover);
   }
   .row.on {
-    background: var(--selection);
+    background: var(--bg-active);
   }
   .list:focus-within .row.on {
-    color: var(--selection-fg);
+    background: var(--row-selected);
   }
   .text {
     min-width: 0;
@@ -309,10 +309,6 @@
     color: var(--fg-muted);
     white-space: nowrap;
     overflow: hidden;
-  }
-  .row.on .sub {
-    color: inherit;
-    opacity: 0.8;
   }
   .label {
     padding: 0 6px;

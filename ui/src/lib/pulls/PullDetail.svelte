@@ -590,8 +590,7 @@
     background: var(--bg-hover);
   }
   .file.on {
-    color: var(--selection-fg);
-    background: var(--selection);
+    background: var(--row-selected);
   }
   .path {
     flex: 1;
