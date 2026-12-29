@@ -11,6 +11,7 @@
   --bg-field: #f0f2f5;
   --bg-pill: rgba(15, 23, 42, 0.07);
   --bg-segment: #ffffff;
+  --bg-button: #ffffff;
   --bg-elevated: #ffffff;
   --bg-hover: rgba(15, 23, 42, 0.05);
   --bg-active: rgba(15, 23, 42, 0.08);
@@ -73,6 +74,7 @@
   --bg-field: #262a32;
   --bg-pill: rgba(255, 255, 255, 0.1);
   --bg-segment: #3a404b;
+  --bg-button: #2f343d;
   --bg-elevated: #23272e;
   --bg-hover: rgba(255, 255, 255, 0.05);
   --bg-active: rgba(255, 255, 255, 0.09);
@@ -150,6 +152,11 @@ body,
   user-select: text;
   -webkit-user-select: text;
 }
+/* As tall as its rows. */
+:where(textarea) {
+  height: auto;
+  padding: 5px 8px;
+}
 /* Dropdowns: the same flat field as text inputs, with a drawn chevron (the system control
    only half-follows the styles above, and looks different on every platform). */
 :where(select) {
@@ -201,16 +208,16 @@ body,
   padding: 0 12px;
   font: inherit;
   color: var(--fg);
-  background: var(--bg-elevated);
+  background: var(--bg-button);
   border: 1px solid var(--border);
   border-radius: 6px;
   white-space: nowrap;
 }
 :where(.btn):hover:not(:disabled) {
-  background: var(--bg-hover);
+  background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
 }
 :where(.btn):active:not(:disabled) {
-  background: var(--bg-active);
+  background-image: linear-gradient(var(--bg-active), var(--bg-active));
 }
 :where(.btn.small) {
   height: 22px;
@@ -276,6 +283,19 @@ body,
   padding: 1px;
   background: var(--bg-field);
   border-radius: 8px;
+}
+
+/* Dialogs over the window. Each sets its own width. */
+:where(dialog) {
+  padding: 20px;
+  color: var(--fg);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.2);
 }
 
 /* Every other control shows where the keyboard is, too (not on mouse clicks). */

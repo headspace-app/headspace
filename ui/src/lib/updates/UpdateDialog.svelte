@@ -38,13 +38,11 @@
   {:else if updates.status === 'error'}
     <p class="error">{updates.error}</p>
   {:else if updates.status === 'available'}
-    <p>You have {current}.{#if notesHtml !== null || updates.notes} What's new:{/if}</p>
+    <p>You have {current}.{#if notesHtml !== null || updates.notes}{' '}What's new:{/if}</p>
     {#if notesHtml}<div class="notes"><Markdown html={notesHtml} /></div>{:else if updates.notes}<pre class="notes">{updates.notes}</pre>{/if}
   {:else if updates.status === 'downloading'}
     <p class="muted">
-      Downloading{#if updates.progress?.total}
-        {fileSize(updates.progress.done)} of {fileSize(updates.progress.total)}{:else if updates.progress}
-        {fileSize(updates.progress.done)}{/if}…
+      Downloading{#if updates.progress?.total}{' '}{fileSize(updates.progress.done)} of {fileSize(updates.progress.total)}{:else if updates.progress}{' '}{fileSize(updates.progress.done)}{/if}…
     </p>
     <progress max={updates.progress?.total ?? undefined} value={updates.progress?.total ? updates.progress.done : undefined}></progress>
   {:else if updates.status === 'ready'}
@@ -70,15 +68,6 @@
 <style>
   dialog {
     width: min(480px, calc(100vw - 60px));
-    padding: 18px 20px 16px;
-    color: var(--fg);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
-  }
-  dialog::backdrop {
-    background: rgba(0, 0, 0, 0.2);
   }
   h2 {
     margin: 0 0 10px;

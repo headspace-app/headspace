@@ -25,7 +25,8 @@ export async function openTool(params: ToolParams) {
     title: `${TITLES[params.tool]} — ${params.path}`,
     width: params.tool === 'merge' ? 1200 : 1100,
     height: 780,
-    minWidth: 520,
+    // Two sides, each with its buttons.
+    minWidth: params.tool === 'merge' ? 760 : 520,
     minHeight: 320,
   });
   await new Promise<void>((resolve, reject) => {

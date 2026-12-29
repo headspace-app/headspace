@@ -168,15 +168,6 @@
 <style>
   dialog {
     width: 420px;
-    padding: 20px;
-    color: var(--fg);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
-  }
-  dialog::backdrop {
-    background: rgba(0, 0, 0, 0.2);
   }
   h2 {
     margin: 0 0 12px;
@@ -190,8 +181,7 @@
     display: flex;
     margin-bottom: 12px;
     padding: 2px;
-    background: var(--bg-chip);
-    border: 1px solid var(--border);
+    background: var(--bg-field);
     border-radius: 7px;
   }
   .segmented button {
@@ -205,8 +195,10 @@
     border-radius: 5px;
   }
   .segmented button.on {
+    font-weight: 500;
     color: var(--fg);
-    background: var(--bg-active);
+    background: var(--bg-segment);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   }
   .code {
     display: flex;
@@ -214,8 +206,7 @@
     justify-content: space-between;
     margin-bottom: 10px;
     padding: 10px 12px;
-    background: var(--bg-chip);
-    border: 1px solid var(--border);
+    background: var(--bg-field);
     border-radius: 8px;
   }
   .code .mono {
@@ -237,7 +228,7 @@
     margin-bottom: 12px;
   }
   .legend {
-    font-weight: 600;
+    color: var(--fg-muted);
   }
   .hint {
     font-size: 12px;

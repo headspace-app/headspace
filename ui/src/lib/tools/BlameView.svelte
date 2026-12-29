@@ -4,7 +4,7 @@
   // Clicking a label highlights all its lines; the menu shows it in the main window. The ↶
   // button on a label blames the file as it was before that commit, in this window (through
   // renames), keeping the line in view; Back and Forward retrace the steps.
-  import { ArrowLeft, ArrowRight, FileClock, History } from '@lucide/svelte';
+  import { ArrowLeft, ArrowRight, History } from '@lucide/svelte';
   import { tick } from 'svelte';
   import { writeText } from '../clipboard';
   import { relativeTime, shortDate, shortSha } from '../format';
@@ -12,6 +12,7 @@
   import type { Blame, BlameCommit } from '../ipc';
   import { popup } from '../ui/menu';
   import { ages, runStarts, UNCOMMITTED } from './blame';
+  import ToolBar from './ToolBar.svelte';
   import { selectInMain } from './windows';
 
   const ROW = 20;
@@ -97,7 +98,7 @@
     const c = blame!.commits[index];
     if (UNCOMMITTED.test(c.oid)) return;
     void popup([
-      { label: 'Show in Commits', action: () => selectInMain(repoId, c.oid) },
+      { label: 'Show in History', action: () => selectInMain(repoId, c.oid) },
       { label: 'Blame Before This Commit', enabled: !!c.previous, action: () => blameBefore(c, line) },
       'separator',
       { label: 'Copy SHA', action: () => void writeText(c.oid) },
@@ -116,21 +117,21 @@
 
 <svelte:window onkeydown={keydown} />
 
-<header class="bar">
-  <div class="nav">
-    <button title="Back" aria-label="Back" disabled={!back.length} onclick={goBack}><ArrowLeft size={15} /></button>
-    <button title="Forward" aria-label="Forward" disabled={!forward.length} onclick={goForward}><ArrowRight size={15} /></button>
-  </div>
-  <FileClock size={15} />
-  <span class="path">{at.path}</span>
-  <span class="at">
+<ToolBar path={at.path}>
+  {#snippet start()}
+    <div class="nav">
+      <button class="tool" title="Back" aria-label="Back" disabled={!back.length} onclick={goBack}><ArrowLeft size={15} /></button>
+      <button class="tool" title="Forward" aria-label="Forward" disabled={!forward.length} onclick={goForward}><ArrowRight size={15} /></button>
+    </div>
+  {/snippet}
+  <span>
     {#if at.rev === null}Working copy
     {:else if at.before}Before {shortSha(at.before)}
     {:else if at.rev.endsWith('^')}Before {shortSha(at.rev.slice(0, -1))}
     {:else}At {shortSha(at.rev)}{/if}
+    {#if blame}· {blame.commits.length} {blame.commits.length === 1 ? 'commit' : 'commits'}{/if}
   </span>
-  {#if blame}<span class="count">{blame.commits.length} {blame.commits.length === 1 ? 'commit' : 'commits'}</span>{/if}
-</header>
+</ToolBar>
 
 {#if error}
   <p class="error">{error}</p>
@@ -182,25 +183,13 @@
 {/if}
 
 <style>
-  .bar {
-    flex: none;
+  .nav {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 40px;
-    padding: 0 14px;
-    border-bottom: 1px solid var(--border);
-    color: var(--fg-muted);
-  }
-  .path {
-    color: var(--fg);
-    font-weight: 600;
-  }
-  .count {
-    margin-left: auto;
-    font-size: 12px;
+    margin-left: -8px;
   }
   .lines {
+    /* The commit column. */
+    --who: 390px;
     flex: 1;
     min-height: 0;
     overflow: auto;
@@ -237,12 +226,12 @@
   }
   .before {
     position: absolute;
-    left: 354px;
+    left: calc(var(--who) - 26px);
     top: 2px;
     display: none;
     padding: 2px;
     color: var(--fg-muted);
-    background: var(--bg-hover);
+    background: var(--bg-button);
     border: none;
     border-radius: 4px;
   }
@@ -250,34 +239,15 @@
     display: flex;
   }
   .before:hover:not(:disabled) {
-    color: var(--fg);
-    background: var(--bg-active);
+    color: var(--accent);
   }
   .before:disabled {
     opacity: 0.4;
   }
-  .nav {
-    display: flex;
-    gap: 2px;
-  }
-  .nav button {
-    display: flex;
-    padding: 3px;
-    color: var(--fg-muted);
-    background: none;
-    border: none;
-    border-radius: 5px;
-  }
-  .nav button:hover:not(:disabled) {
-    color: var(--fg);
-    background: var(--bg-hover);
-  }
-  .nav button:disabled {
-    opacity: 0.35;
-  }
   .who {
     flex: none;
-    width: 380px;
+    width: var(--who);
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -290,6 +260,9 @@
     border-right: 1px solid var(--border);
     border-radius: 0;
     overflow: hidden;
+  }
+  .picked .who {
+    background: var(--row-selected);
   }
   .who:hover {
     background: var(--bg-hover);
@@ -324,8 +297,18 @@
   }
   .date {
     flex: none;
-    width: 64px;
+    width: 72px;
     text-align: right;
+  }
+  /* Narrow windows: room for the code. The label's tooltip has the rest. */
+  @media (max-width: 860px) {
+    .lines {
+      --who: 210px;
+    }
+    .author,
+    .date {
+      display: none;
+    }
   }
   .num {
     flex: none;
@@ -339,7 +322,8 @@
   }
   .error,
   .loading {
-    padding: 20px;
+    margin: 0;
+    padding: 20px 18px;
     color: var(--fg-muted);
   }
   .error {

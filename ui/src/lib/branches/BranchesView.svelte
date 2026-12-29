@@ -157,10 +157,8 @@
   }
   h3 {
     margin: 14px 0 6px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
     color: var(--fg-muted);
   }
   .count {

@@ -257,7 +257,7 @@
     color: var(--fg);
     background: var(--bg-elevated);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
     box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3);
     overflow: hidden;
   }
@@ -283,11 +283,9 @@
   }
   .group {
     padding: 8px 10px 3px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
   }
   .item {
     display: flex;

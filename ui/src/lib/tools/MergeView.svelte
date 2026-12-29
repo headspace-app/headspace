@@ -5,7 +5,7 @@
   // conflict is switched to theirs-first; "Keep neither" resolves one with no lines. The
   // result can be edited by hand once every conflict is resolved. Saving writes the file
   // and marks it resolved (stages it).
-  import { ArrowDownUp, ChevronDown, ChevronUp, GitMerge } from '@lucide/svelte';
+  import { ArrowDownUp, ChevronDown, ChevronUp } from '@lucide/svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { sideLabels } from '../changes/operation';
   import * as ipc from '../ipc';
@@ -23,6 +23,8 @@
     type Segment,
     type Side,
   } from '../merge/merge';
+
+  import ToolBar from './ToolBar.svelte';
 
   let { repoId, path }: { repoId: number; path: string } = $props();
 
@@ -121,17 +123,17 @@
   }
 </script>
 
-<header class="bar">
-  <GitMerge size={15} />
-  <span class="path">{path}</span>
+<ToolBar {path}>
   {#if segments && total}
-    <button class="icon" title="Previous conflict" aria-label="Previous conflict" onclick={() => goto(true)}><ChevronUp size={15} /></button>
-    <button class="icon" title="Next conflict" aria-label="Next conflict" onclick={() => goto(false)}><ChevronDown size={15} /></button>
     <span class="left" class:done={left === 0}>{left === 0 ? 'All conflicts resolved' : `${left} of ${total} ${total === 1 ? 'conflict' : 'conflicts'} left`}</span>
-    <button class="btn small" onclick={() => all('ours')}>Take All Ours</button>
-    <button class="btn small" onclick={() => all('theirs')}>Take All Theirs</button>
+    <div class="tool-group">
+      <button class="tool" title="Previous conflict" aria-label="Previous conflict" onclick={() => goto(true)}><ChevronUp size={15} /></button>
+      <button class="tool" title="Next conflict" aria-label="Next conflict" onclick={() => goto(false)}><ChevronDown size={15} /></button>
+    </div>
+    <button class="btn" onclick={() => all('ours')}>Take All Ours</button>
+    <button class="btn" onclick={() => all('theirs')}>Take All Theirs</button>
   {/if}
-</header>
+</ToolBar>
 
 {#if error}<p class="message error">{error}</p>{/if}
 
@@ -204,10 +206,7 @@
               <div class="pair">
                 {#each ['ours', 'theirs'] as const as side (side)}
                   {#if k < s[side].length}
-                    <label class="cell line {side}" class:kept={p[side][k]}>
-                      <input type="checkbox" checked={p[side][k]} onchange={() => toggle(n, side, k)} />
-                      <span class="text">{show(s[side][k])}</span>
-                    </label>
+                    <label class="cell line {side}" class:kept={p[side][k]}><input type="checkbox" checked={p[side][k]} onchange={() => toggle(n, side, k)} />{show(s[side][k])}</label>
                   {:else}
                     <div class="cell filler {side}">{k === 0 ? '(no lines)' : ''}</div>
                   {/if}
@@ -253,40 +252,12 @@
 {/if}
 
 <style>
-  .bar {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 40px;
-    padding: 0 14px;
-    border-bottom: 1px solid var(--border);
-    color: var(--fg-muted);
-  }
-  .path {
-    color: var(--fg);
-    font-weight: 600;
-    margin-right: 6px;
-  }
   .left {
-    margin: 0 6px 0 auto;
-    font-size: 12px;
+    margin-right: 4px;
     color: var(--warning);
   }
   .left.done {
     color: var(--success);
-  }
-  .icon {
-    display: flex;
-    padding: 3px;
-    color: var(--fg-muted);
-    background: none;
-    border: none;
-    border-radius: 4px;
-  }
-  .icon:hover {
-    color: var(--fg);
-    background: var(--bg-hover);
   }
   .body {
     flex: 1;
@@ -320,11 +291,11 @@
   }
   .head.ours,
   .side-head.ours {
-    color: var(--merge-ours, #2563eb);
+    color: var(--accent);
   }
   .head.theirs,
   .side-head.theirs {
-    color: var(--merge-theirs, #16a34a);
+    color: var(--success);
   }
   .head + .head,
   .cell + .cell,
@@ -382,7 +353,10 @@
     color: var(--fg-muted);
     background: none;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: 5px;
+  }
+  .mini:hover {
+    color: var(--fg);
   }
   .mini.on {
     color: #fff;
@@ -406,16 +380,16 @@
     opacity: 1;
   }
   .line.ours {
-    background: var(--merge-ours-bg, rgba(37, 99, 235, 0.07));
+    background: rgba(37, 99, 235, 0.07);
   }
   .line.theirs {
-    background: var(--merge-theirs-bg, rgba(22, 163, 74, 0.07));
+    background: rgba(22, 163, 74, 0.07);
   }
   .line.ours.kept {
-    background: var(--merge-ours-kept, rgba(37, 99, 235, 0.18));
+    background: rgba(37, 99, 235, 0.18);
   }
   .line.theirs.kept {
-    background: var(--merge-theirs-kept, rgba(22, 163, 74, 0.18));
+    background: rgba(22, 163, 74, 0.18);
   }
   .line:hover {
     opacity: 1;
@@ -430,7 +404,7 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border-top: 2px solid var(--border);
+    border-top: 1px solid var(--border);
   }
   .result-head {
     display: flex;
@@ -469,13 +443,13 @@
   }
   .rline.ours {
     color: var(--fg);
-    background: var(--merge-ours-kept, rgba(37, 99, 235, 0.14));
-    box-shadow: inset 3px 0 0 var(--merge-ours, #2563eb);
+    background: rgba(37, 99, 235, 0.14);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
   .rline.theirs {
     color: var(--fg);
-    background: var(--merge-theirs-kept, rgba(22, 163, 74, 0.14));
-    box-shadow: inset 3px 0 0 var(--merge-theirs, #16a34a);
+    background: rgba(22, 163, 74, 0.14);
+    box-shadow: inset 3px 0 0 var(--success);
   }
   .unresolved {
     display: block;
@@ -502,7 +476,8 @@
     padding: 10px 12px;
   }
   .message {
-    padding: 20px;
+    margin: 0;
+    padding: 20px 18px;
     color: var(--fg-muted);
   }
   .error {

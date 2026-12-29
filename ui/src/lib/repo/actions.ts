@@ -516,7 +516,7 @@ export function branchMenu(repo: RepoTab, b: BranchRef, at?: { x: number; y: num
       ...openPullEntry(repo, open),
       { label: `Check Out “${b.name}”`, enabled: idle && !b.isHead, action: () => void checkout(repo, b.name) },
       ...(!b.isHead && !inWorktree ? [{ label: `Check Out “${b.name}” in New Worktree…`, enabled: idle, action: () => void addWorktree(repo, b.name) }] : []),
-      { label: 'Show in Commits', action: () => void repo.selectOid(b.oid) },
+      { label: 'Show in History', action: () => void repo.selectOid(b.oid) },
       'separator',
       ...(upstream
         ? [
@@ -563,7 +563,7 @@ export function remoteBranchMenu(repo: RepoTab, rb: RemoteBranch, at?: { x: numb
       ...openPullEntry(repo, open),
       { label: `Check Out “${rb.fullName}”…`, enabled: idle, action: () => void checkoutRemote(repo, rb) },
       ...(!busyElsewhere ? [{ label: `Check Out “${rb.fullName}” in New Worktree…`, enabled: idle, action: () => void addWorktree(repo, tracking?.name, rb) }] : []),
-      { label: 'Show in Commits', action: () => void repo.selectOid(rb.oid) },
+      { label: 'Show in History', action: () => void repo.selectOid(rb.oid) },
       'separator',
       ...(tracking
         ? [

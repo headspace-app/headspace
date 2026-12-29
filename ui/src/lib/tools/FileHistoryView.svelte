@@ -1,7 +1,6 @@
 <script lang="ts">
   // A file's history: every commit that changed it (following renames), newest first, and
   // the selected commit's change to the file beside it.
-  import { History } from '@lucide/svelte';
   import { writeText } from '../clipboard';
   import DiffView from '../diff/DiffView.svelte';
   import { relativeTime, shortDate, shortSha } from '../format';
@@ -11,6 +10,7 @@
   import { popup } from '../ui/menu';
   import Splitter from '../ui/Splitter.svelte';
   import StatusBadge from '../ui/StatusBadge.svelte';
+  import ToolBar from './ToolBar.svelte';
   import { openTool, selectInMain } from './windows';
 
   let { repoId, path }: { repoId: number; path: string } = $props();
@@ -32,10 +32,13 @@
 
   const selected = $derived(revisions?.[index] ?? null);
 
+  // The arrow keys work at once.
+  $effect(() => list?.focus());
+
   function menu(e: MouseEvent, r: FileRevision) {
     e.preventDefault();
     void popup([
-      { label: 'Show in Commits', action: () => selectInMain(repoId, r.oid) },
+      { label: 'Show in History', action: () => selectInMain(repoId, r.oid) },
       { label: 'Blame at This Commit', action: () => void openTool({ tool: 'blame', repoId, path: r.path, rev: r.oid }) },
       'separator',
       { label: 'Copy SHA', action: () => void writeText(r.oid) },
@@ -52,11 +55,13 @@
   }
 </script>
 
-<header class="bar">
-  <History size={15} />
-  <span class="path">{path}</span>
-  {#if revisions}<span class="count">{revisions.length} {revisions.length === 1 ? 'commit' : 'commits'}</span>{/if}
-</header>
+<ToolBar {path}>
+  {#if revisions}<span>{revisions.length} {revisions.length === 1 ? 'commit' : 'commits'}</span>{/if}
+  {#if selected}
+    <button class="btn" title="Who last changed each line, at the selected commit" onclick={() => void openTool({ tool: 'blame', repoId, path: selected.path, rev: selected.oid })}>Blame</button>
+    <button class="btn" title="Show the selected commit in the main window" onclick={() => selectInMain(repoId, selected.oid)}>Show in History</button>
+  {/if}
+</ToolBar>
 
 {#if error}
   <p class="message error">{error}</p>
@@ -94,11 +99,6 @@
     <Splitter axis="x" size={width} min={220} max={640} onchange={(s) => (width = s)} />
     <div class="diff">
       {#if selected}
-        <div class="actions">
-          <span class="where">{selected.path}{#if selected.path !== path}<span class="muted"> (then)</span>{/if}</span>
-          <button class="btn small" onclick={() => void openTool({ tool: 'blame', repoId, path: selected.path, rev: selected.oid })}>Blame</button>
-          <button class="btn small" onclick={() => selectInMain(repoId, selected.oid)}>Show in Commits</button>
-        </div>
         {#key selected.oid}
           <div class="diff-body">
             <DiffView
@@ -114,24 +114,6 @@
 {/if}
 
 <style>
-  .bar {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 40px;
-    padding: 0 14px;
-    border-bottom: 1px solid var(--border);
-    color: var(--fg-muted);
-  }
-  .path {
-    color: var(--fg);
-    font-weight: 600;
-  }
-  .count {
-    margin-left: auto;
-    font-size: 12px;
-  }
   .body {
     flex: 1;
     min-height: 0;
@@ -141,16 +123,17 @@
     flex: none;
     overflow: auto;
     outline: none;
-    background: var(--bg-sidebar);
   }
   .rev {
-    padding: 7px 12px;
-    border-bottom: 1px solid var(--border);
+    padding: 9px 14px 9px 18px;
   }
   .rev:hover {
     background: var(--bg-hover);
   }
   .rev.selected {
+    background: var(--bg-active);
+  }
+  .list:focus-within .rev.selected {
     background: var(--row-selected);
   }
   .line1,
@@ -163,6 +146,7 @@
   .summary {
     flex: 1;
     min-width: 0;
+    font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -197,31 +181,13 @@
     display: flex;
     flex-direction: column;
   }
-  .actions {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 12px;
-    border-bottom: 1px solid var(--border);
-  }
-  .where {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 12px;
-  }
-  .muted {
-    color: var(--fg-muted);
-  }
   .diff-body {
     flex: 1;
     min-height: 0;
   }
   .message {
-    padding: 20px;
+    margin: 0;
+    padding: 20px 18px;
     color: var(--fg-muted);
   }
   .error {

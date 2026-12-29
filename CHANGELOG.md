@@ -18,6 +18,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - Local Changes and diffs keep their less used options in ⋯ menus, and a hunk's Stage and Discard buttons stay in view when lines are long.
 - ⌘2 / Ctrl+2 always opens the commit list.
 - Preferences match the new layout: a sidebar with icons, and settings in groups with switches. Import, Export and Restore Defaults for shortcuts stay in view at the top.
+- Blame, file history and the conflict resolver have the same header as diffs: file name, folder, then buttons. Blame leaves room for the code in narrow windows, and file history no longer repeats the path in a row of its own.
+- "Show in Commits" is now "Show in History", the view's name.
+
+### Fixes
+
+- Text boxes for longer text (messages in dialogs, rewording in an interactive rebase) open at their full height instead of one line.
+- In the conflict resolver, the lines of a conflict line up with the code around them.
 
 ## [0.2.1] - 2026-12-25
 

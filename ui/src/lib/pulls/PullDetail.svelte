@@ -109,7 +109,7 @@
   };
 
   $effect(() => {
-    // Which of the pull request's commits are already here, for "Show in Commits".
+    // Which of the pull request's commits are already here, for "Show in History".
     const shas = view.commits.map((c) => c.sha);
     let stale = false;
     void Promise.all(shas.map((s) => repoFindCommit(repo.id, s).then((i) => (i === null ? null : s), () => null))).then(
@@ -127,7 +127,7 @@
     e.preventDefault();
     void popup(
       [
-        { label: 'Show in Commits', enabled: local.has(sha), action: () => void showCommit(sha) },
+        { label: 'Show in History', enabled: local.has(sha), action: () => void showCommit(sha) },
         { label: `Open on ${site}`, action: () => openWeb(commitUrl(remote.webUrl, sha, remote.service), repo) },
         'separator',
         { label: 'Copy SHA', action: () => void writeText(sha) },
@@ -251,7 +251,7 @@
   {:else if pulls.tab === 'commits'}
     <div class="commits">
       {#each view.commits as c (c.sha)}
-        <button class="commit" ondblclick={() => local.has(c.sha) && void showCommit(c.sha)} oncontextmenu={(e) => commitMenu(e, c.sha)} title={local.has(c.sha) ? 'Double-click to show in Commits' : 'Not fetched yet: check out the pull request to get its commits'}>
+        <button class="commit" ondblclick={() => local.has(c.sha) && void showCommit(c.sha)} oncontextmenu={(e) => commitMenu(e, c.sha)} title={local.has(c.sha) ? 'Double-click to show in History' : 'Not fetched yet: check out the pull request to get its commits'}>
           <span class="subject"><Linked text={c.summary} {issues} /></span>
           <span class="muted">{c.author}</span>
           <span class="muted">{c.time ? relativeTime(c.time) : ''}</span>

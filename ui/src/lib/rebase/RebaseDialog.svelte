@@ -115,19 +115,10 @@
   dialog {
     width: min(820px, 92vw);
     max-height: 86vh;
-    padding: 20px;
-    color: var(--fg);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
   }
   dialog[open] {
     display: flex;
     flex-direction: column;
-  }
-  dialog::backdrop {
-    background: rgba(0, 0, 0, 0.2);
   }
   h2 {
     margin: 0 0 6px;
