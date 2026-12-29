@@ -54,6 +54,7 @@ Repository work runs in Rust. Headspace reads with libgit2 and makes changes wit
 | :---: | :---: |
 | <img src="./docs/screenshots/changes.png" alt="Changes: unstaged and staged files, a commit message, and the diff of a staged file" /><br />Stage files, hunks or lines, and commit | <img src="./docs/screenshots/conflicts.png" alt="Conflict resolver: both sides of each conflict, with the result below" /><br />Resolve conflicts line by line |
 | <img src="./docs/screenshots/interactive-rebase.png" alt="Interactive rebase: a list of commits to pick, reword or squash" /><br />Reorder, reword and squash commits | <img src="./docs/screenshots/quick-launch.png" alt="Quick Launch, in dark mode: matching branches, files and commits" /><br />Find anything with Quick Launch |
+| <img src="./docs/screenshots/pull-requests.png" alt="Pull Requests, with example entries: the list, and the selected one's description and checks" /><br />Review and merge pull requests | <img src="./docs/screenshots/file-history.png" alt="File History: every commit that changed a file, with the selected commit's diff" /><br />Follow a file through its history |
 
 ## Supported platforms
 
