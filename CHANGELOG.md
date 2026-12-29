@@ -17,6 +17,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 - Changed files start as a list, with added and removed line counts in commit details. Switching to a tree is remembered.
 - Local Changes and diffs keep their less used options in ⋯ menus, and a hunk's Stage and Discard buttons stay in view when lines are long.
 - ⌘2 / Ctrl+2 always opens the commit list.
+- Preferences match the new layout: a sidebar with icons, and settings in groups with switches. Import, Export and Restore Defaults for shortcuts stay in view at the top.
 
 ## [0.2.1] - 2026-12-25
 

@@ -1,9 +1,10 @@
 <script lang="ts">
-  // The Preferences window: General (automatic fetch), Appearance (theme, text size),
+  // The Preferences window: the sections on the left, the open one's settings in groups on the
+  // right. General (automatic fetch), Appearance (theme, text size, commit details),
   // Accounts, Git (name and email, git executable), Diff, Tools (terminal) and Shortcuts.
   // Changes apply at once, in every window (lib/sync.ts); settings are saved to
   // settings.toml, diff options with the diff views.
-  import { RotateCcw } from '@lucide/svelte';
+  import { CircleUserRound, FileDiff, GitBranch, Keyboard, Palette, RotateCcw, Settings as Gear, Wrench } from '@lucide/svelte';
   import { emitTo } from '@tauri-apps/api/event';
   import { open, save } from '@tauri-apps/plugin-dialog';
   import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -16,20 +17,31 @@
   import { DEFAULT_TERMINAL, isMac, platform, TERMINALS } from '../platform';
   import { defaultSubmodules, settings, type Settings, type SubmoduleSettings, type ThemeSetting } from '../settings.svelte';
   import { BASE_FONT_SIZE } from '../theme';
-
+  import Choice from './Choice.svelte';
+  import Group from './Group.svelte';
+  import Row from './Row.svelte';
+  import Switch from './Switch.svelte';
 
   type Section = 'general' | 'appearance' | 'accounts' | 'git' | 'diff' | 'tools' | 'shortcuts';
-  const SECTIONS: { id: Section; label: string }[] = [
-    { id: 'general', label: 'General' },
-    { id: 'appearance', label: 'Appearance' },
-    { id: 'accounts', label: 'Accounts' },
-    { id: 'git', label: 'Git' },
-    { id: 'diff', label: 'Diff' },
-    { id: 'tools', label: 'Tools' },
-    { id: 'shortcuts', label: 'Shortcuts' },
+  const SECTIONS: { id: Section; label: string; icon: typeof Gear }[] = [
+    { id: 'general', label: 'General', icon: Gear },
+    { id: 'appearance', label: 'Appearance', icon: Palette },
+    { id: 'accounts', label: 'Accounts', icon: CircleUserRound },
+    { id: 'git', label: 'Git', icon: GitBranch },
+    { id: 'diff', label: 'Diff', icon: FileDiff },
+    { id: 'tools', label: 'Tools', icon: Wrench },
+    { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
   ];
   let section = $state<Section>('general');
   let error = $state<string | null>(null);
+  const title = $derived(SECTIONS.find((s) => s.id === section)?.label);
+
+  function show(id: Section) {
+    if (id === section) return;
+    section = id;
+    error = null;
+    recordNote = null;
+  }
 
   let gitPath = $state('');
   let terminal = $state('');
@@ -77,6 +89,14 @@
     { value: 'light', label: 'Light' },
     { value: 'dark', label: 'Dark' },
   ];
+  const DETAILS = [
+    { value: 'right', label: 'On the right' },
+    { value: 'below', label: 'Below' },
+  ] as const;
+  const DIFF_LAYOUTS = [
+    { value: 'inline', label: 'Inline' },
+    { value: 'split', label: 'Split' },
+  ] as const;
   const FETCH: { value: number; label: string }[] = [
     { value: 0, label: 'Never' },
     { value: 5, label: 'Every 5 minutes' },
@@ -169,143 +189,145 @@
 </script>
 
 <div class="prefs">
-  <nav aria-label="Sections">
-    {#each SECTIONS as s (s.id)}
-      <button class:on={section === s.id} aria-current={section === s.id ? 'page' : undefined} onclick={() => (section = s.id)}>{s.label}</button>
-    {/each}
-  </nav>
-  <div class="content">
-    {#if section === 'general'}
-      <h3>General</h3>
-      <label class="field">
-        <span class="legend">Fetch automatically</span>
-        <select value={settings.current.general?.auto_fetch_minutes ?? 0} onchange={(e) => void update((s) => (s.general = { ...s.general, auto_fetch_minutes: Number(e.currentTarget.value) }))}>
-          {#each FETCH as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
-        </select>
-        <span class="hint">Open repositories fetch all their remotes in the background, so ahead/behind counts stay current. Remotes that need a password you'd type are skipped; signed-in accounts are used.</span>
-      </label>
-      <div class="field">
-        <span class="legend">Updates</span>
-        <label class="check"><input type="checkbox" checked={settings.current.general?.check_updates ?? true} onchange={(e) => void update((s) => (s.general = { ...s.general, check_updates: e.currentTarget.checked }))} /> Check for updates automatically</label>
-        <div class="row">
-          <button class="btn small" onclick={checkNow}>Check Now</button>
-          <span class="hint">{info ? `Headspace ${info.version}${info.updatesConfigured ? '' : ' (development build: no updates)'}` : ''}</span>
-        </div>
-      </div>
-    {:else if section === 'appearance'}
-      <h3>Appearance</h3>
-      <fieldset>
-        <legend class="legend">Theme</legend>
-        <div class="radios">
-          {#each themes as t (t.value)}
-            <label><input type="radio" name="theme" value={t.value} checked={settings.current.appearance.theme === t.value} onchange={() => void update((s) => (s.appearance.theme = t.value))} /> {t.label}</label>
-          {/each}
-        </div>
-      </fieldset>
-      <label class="field">
-        <span class="legend">Text size</span>
-        <select value={settings.current.appearance.font_size} onchange={(e) => void update((s) => (s.appearance.font_size = Number(e.currentTarget.value)))}>
-          {#each SIZES as size (size)}<option value={size}>{size} pt{size === BASE_FONT_SIZE ? ' (default)' : ''}</option>{/each}
-        </select>
-        <span class="hint">Scales everything in Headspace's windows.</span>
-      </label>
-      <fieldset>
-        <legend class="legend">Commit details in History</legend>
-        <div class="radios">
-          {#each [{ value: 'right', label: 'On the right' }, { value: 'below', label: 'Below' }] as const as d (d.value)}
-            <label><input type="radio" name="commit-details" value={d.value} checked={settings.current.appearance.commit_details === d.value} onchange={() => void update((s) => (s.appearance.commit_details = d.value))} /> {d.label}</label>
-          {/each}
-        </div>
-        <span class="hint">Below gives the commit list the whole width, one line per commit.</span>
-      </fieldset>
-    {:else if section === 'accounts'}
-      <h3>Accounts</h3>
-      <AccountsSection />
-    {:else if section === 'git'}
-      <h3>Git</h3>
-      <div class="field">
-        <span class="legend">Your name and email for commits</span>
-        <div class="pair">
-          <input type="text" placeholder="Name" bind:value={identity.name} spellcheck="false" />
-          <input type="email" placeholder="Email" bind:value={identity.email} spellcheck="false" />
-        </div>
-        <div class="row">
-          <button class="btn small" disabled={identity.name === identitySaved.name && identity.email === identitySaved.email} onclick={saveIdentity}>Save</button>
-          <span class="hint">{identityNote ?? 'From your global git config (~/.gitconfig), used by every repository without its own.'}</span>
-        </div>
-      </div>
-      <label class="field">
-        <span class="legend">Git executable</span>
-        <input type="text" bind:value={gitPath} onchange={() => void update((s) => (s.git = { ...s.git, executable: gitPath.trim() || null }))} placeholder="git (found on PATH)" spellcheck="false" />
-        <span class="hint">Leave empty to use the git on your PATH. Takes effect for new operations.</span>
-      </label>
-      <div class="field">
-        <span class="legend">Submodules</span>
-        <label class="check"
-          ><input type="checkbox" checked={submodules.follow} onchange={(e) => setSubmodules({ follow: e.currentTarget.checked })} /> Keep submodules in step: cloning, pulling and switching branches also update them</label
-        >
-        <label class="check"
-          ><input type="checkbox" checked={submodules.recursive} onchange={(e) => setSubmodules({ recursive: e.currentTarget.checked })} /> Include nested submodules (submodules of submodules)</label
-        >
-        <span class="hint">Without the first, submodules change only with Update Submodules in the sidebar. The second sets how deep Update Submodules and cloning go; pulling and switching follow git's own setting.</span>
-      </div>
-    {:else if section === 'diff'}
-      <h3>Diff</h3>
-      <p class="hint">Also changed with the buttons above each diff.</p>
-      <label class="check"><input type="checkbox" checked={diffPrefs.split} onchange={(e) => setDiff({ split: e.currentTarget.checked })} /> Side by side</label>
-      <label class="check"><input type="checkbox" checked={diffPrefs.wrap} onchange={(e) => setDiff({ wrap: e.currentTarget.checked })} /> Wrap long lines</label>
-      <label class="check"><input type="checkbox" checked={diffPrefs.ignoreWhitespace} onchange={(e) => setDiff({ ignoreWhitespace: e.currentTarget.checked })} /> Ignore whitespace changes</label>
-      <label class="field narrow">
-        <span class="legend">Context lines</span>
-        <select value={diffPrefs.context === null ? 'all' : String(diffPrefs.context)} onchange={(e) => setDiff({ context: e.currentTarget.value === 'all' ? null : Number(e.currentTarget.value) })}>
-          {#each CONTEXT_STEPS as n (n)}<option value={String(n)}>{n}</option>{/each}
-          <option value="all">Entire file</option>
-        </select>
-      </label>
-    {:else if section === 'tools'}
-      <h3>Tools</h3>
-      <label class="field">
-        <span class="legend">Terminal app</span>
-        <input type="text" list="terminals" bind:value={terminal} onchange={() => void update((s) => (s.tools = { ...s.tools, terminal: terminal.trim() }))} placeholder={DEFAULT_TERMINAL[platform]} spellcheck="false" />
-        <datalist id="terminals">{#each TERMINALS[platform] as t (t)}<option value={t}></option>{/each}</datalist>
-        <span class="hint">Opened in the repository folder by {withShortcut("the toolbar's Terminal button", acceleratorOf('open-terminal'))}.</span>
-      </label>
-    {:else}
-      <h3>Shortcuts</h3>
-      <p class="hint">Click a shortcut and press the new keys. Backspace removes it, Escape cancels. Export and Import take your changes to another computer.</p>
-      {#if recordNote}<p class="hint note">{recordNote}</p>{/if}
-      <div class="shortcuts">
-        {#each groups as g (g.label)}
-          <div class="group">{g.label}</div>
-          {#each g.items as c (c.id)}
-            {@const accel = acceleratorOf(c.id, shortcuts)}
-            {@const changed = c.id in shortcuts}
-            <div class="shortcut">
-              <span class="name">{c.label.replace(/…$/, '')}</span>
-              <button
-                class="keys"
-                class:recording={recording === c.id}
-                class:changed
-                onclick={() => (recording = recording === c.id ? null : c.id)}
-                onkeydown={(e) => recording === c.id && record(e, c.id)}
-                onblur={() => recording === c.id && (recording = null)}
-              >
-                {recording === c.id ? 'Press keys…' : accel ? displayAccelerator(accel) : '—'}
-              </button>
-              <button class="reset" title="Use the default" aria-label="Use the default shortcut for {c.label}" disabled={!changed} onclick={() => void update((s) => (s.shortcuts = setShortcut(s.shortcuts ?? {}, c.id, undefined)))}><RotateCcw size={12} /></button>
+  <aside>
+    <!-- Under the traffic lights on macOS; other systems draw their own title bar. -->
+    {#if isMac}<div class="lights" data-tauri-drag-region></div>{/if}
+    <nav aria-label="Sections">
+      {#each SECTIONS as s (s.id)}
+        <button class:on={section === s.id} aria-current={section === s.id ? 'page' : undefined} onclick={() => show(s.id)}><s.icon size={16} strokeWidth={1.7} />{s.label}</button>
+      {/each}
+    </nav>
+  </aside>
+  <main>
+    <header data-tauri-drag-region>
+      <h2 data-tauri-drag-region>{title}</h2>
+      {#if section === 'shortcuts'}
+        <button class="btn" disabled={!Object.keys(shortcuts).length} onclick={() => void update((s) => (s.shortcuts = {}))}>Restore Defaults</button>
+        <button class="btn" onclick={() => void importFile()}>Import…</button>
+        <button class="btn" onclick={() => void exportShortcuts()}>Export…</button>
+      {/if}
+    </header>
+    <!-- Over the settings, so they show however far those are scrolled. -->
+    {#if error}<p class="notice error" role="alert">{error}</p>{/if}
+    {#if recordNote}<p class="notice" role="status">{recordNote}</p>{/if}
+    {#key section}
+      <div class="content">
+        {#if section === 'general'}
+          <Group note="Remotes that need a password you'd type are skipped; signed-in accounts are used.">
+            <Row id="auto-fetch" label="Fetch automatically" hint="Keeps the counts of commits to pull and push current in open repositories.">
+              <select id="auto-fetch" aria-describedby="auto-fetch-hint" value={settings.current.general?.auto_fetch_minutes ?? 0} onchange={(e) => void update((s) => (s.general = { ...s.general, auto_fetch_minutes: Number(e.currentTarget.value) }))}>
+                {#each FETCH as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
+              </select>
+            </Row>
+          </Group>
+          <Group title="Updates">
+            <Row id="check-updates" label="Check for updates automatically">
+              <Switch id="check-updates" checked={settings.current.general?.check_updates ?? true} onchange={(on) => void update((s) => (s.general = { ...s.general, check_updates: on }))} />
+            </Row>
+            <Row label={info ? `Headspace ${info.version}` : 'Headspace'} hint={info && !info.updatesConfigured ? 'Development build: no updates.' : undefined}>
+              <button class="btn" onclick={checkNow}>Check Now</button>
+            </Row>
+          </Group>
+        {:else if section === 'appearance'}
+          <Group>
+            <Row label="Theme">
+              <Choice name="theme" label="Theme" value={settings.current.appearance.theme} options={themes} onchange={(v) => void update((s) => (s.appearance.theme = v))} />
+            </Row>
+            <Row id="text-size" label="Text size" hint="Scales everything in Headspace's windows.">
+              <select id="text-size" aria-describedby="text-size-hint" value={settings.current.appearance.font_size} onchange={(e) => void update((s) => (s.appearance.font_size = Number(e.currentTarget.value)))}>
+                {#each SIZES as size (size)}<option value={size}>{size} pt{size === BASE_FONT_SIZE ? ' (default)' : ''}</option>{/each}
+              </select>
+            </Row>
+          </Group>
+          <Group title="History">
+            <Row label="Commit details" hint="Below gives the commit list the whole width, one line per commit.">
+              <Choice name="commit-details" label="Commit details" value={settings.current.appearance.commit_details} options={DETAILS} onchange={(v) => void update((s) => (s.appearance.commit_details = v))} />
+            </Row>
+          </Group>
+        {:else if section === 'accounts'}
+          <AccountsSection />
+        {:else if section === 'git'}
+          <Group title="Your name and email for commits">
+            <Row id="git-name" label="Name">
+              <input id="git-name" type="text" bind:value={identity.name} spellcheck="false" />
+            </Row>
+            <Row id="git-email" label="Email">
+              <input id="git-email" type="email" bind:value={identity.email} spellcheck="false" />
+            </Row>
+            <div class="save">
+              <span role="status">{identityNote ?? 'In your global git config (~/.gitconfig), used by every repository without its own.'}</span>
+              <button class="btn primary" disabled={identity.name === identitySaved.name && identity.email === identitySaved.email} onclick={saveIdentity}>Save</button>
             </div>
+          </Group>
+          <Group title="Submodules">
+            <Row id="submodules-follow" label="Keep submodules in step" hint="Cloning, pulling and switching branches also update them. Otherwise only Update Submodules in the sidebar does.">
+              <Switch id="submodules-follow" checked={submodules.follow} onchange={(on) => setSubmodules({ follow: on })} />
+            </Row>
+            <Row id="submodules-nested" label="Include nested submodules" hint="When cloning and with Update Submodules. Pulling and switching follow git's own setting.">
+              <Switch id="submodules-nested" checked={submodules.recursive} onchange={(on) => setSubmodules({ recursive: on })} />
+            </Row>
+          </Group>
+          <Group title="Advanced">
+            <Row id="git-path" label="Git executable" hint="Empty uses the git on your PATH. Takes effect for new operations.">
+              <input id="git-path" aria-describedby="git-path-hint" type="text" bind:value={gitPath} onchange={() => void update((s) => (s.git = { ...s.git, executable: gitPath.trim() || null }))} placeholder="git (found on PATH)" spellcheck="false" />
+            </Row>
+          </Group>
+        {:else if section === 'diff'}
+          <Group note="Also over each diff: Inline and Split, and the others in its ⋯ menu.">
+            <Row label="Layout" hint="Split shows the old and new file side by side.">
+              <Choice name="diff-layout" label="Layout" value={diffPrefs.split ? 'split' : 'inline'} options={DIFF_LAYOUTS} onchange={(v) => setDiff({ split: v === 'split' })} />
+            </Row>
+            <Row id="diff-wrap" label="Wrap long lines">
+              <Switch id="diff-wrap" checked={diffPrefs.wrap} onchange={(on) => setDiff({ wrap: on })} />
+            </Row>
+            <Row id="diff-whitespace" label="Ignore whitespace changes">
+              <Switch id="diff-whitespace" checked={diffPrefs.ignoreWhitespace} onchange={(on) => setDiff({ ignoreWhitespace: on })} />
+            </Row>
+            <Row id="diff-context" label="Context lines" hint="Unchanged lines shown around each change.">
+              <select id="diff-context" aria-describedby="diff-context-hint" value={diffPrefs.context === null ? 'all' : String(diffPrefs.context)} onchange={(e) => setDiff({ context: e.currentTarget.value === 'all' ? null : Number(e.currentTarget.value) })}>
+                {#each CONTEXT_STEPS as n (n)}<option value={String(n)}>{n}</option>{/each}
+                <option value="all">Entire file</option>
+              </select>
+            </Row>
+          </Group>
+        {:else if section === 'tools'}
+          <Group>
+            <Row id="terminal" label="Terminal app" hint="{withShortcut('Open in Terminal', acceleratorOf('open-terminal'))} opens it in the repository folder.">
+              <input id="terminal" aria-describedby="terminal-hint" type="text" list="terminals" bind:value={terminal} onchange={() => void update((s) => (s.tools = { ...s.tools, terminal: terminal.trim() }))} placeholder={DEFAULT_TERMINAL[platform]} spellcheck="false" />
+              <datalist id="terminals">{#each TERMINALS[platform] as t (t)}<option value={t}></option>{/each}</datalist>
+            </Row>
+          </Group>
+        {:else}
+          <p class="intro">Click a shortcut and press the new keys. Backspace removes it, Escape cancels. Export and Import take your changes to another computer.</p>
+          {#each groups as g (g.label)}
+            <Group title={g.label}>
+              {#each g.items as c (c.id)}
+                {@const accel = acceleratorOf(c.id, shortcuts)}
+                {@const changed = c.id in shortcuts}
+                {@const name = c.label.replace(/…$/, '')}
+                <div class="shortcut">
+                  <span class="name">{name}</span>
+                  <button class="reset" title="Use the default" aria-label="Use the default shortcut for {name}" disabled={!changed} onclick={() => void update((s) => (s.shortcuts = setShortcut(s.shortcuts ?? {}, c.id, undefined)))}><RotateCcw size={13} /></button>
+                  <button
+                    class="keys"
+                    class:recording={recording === c.id}
+                    class:changed
+                    class:none={!accel}
+                    aria-label="Shortcut for {name}: {recording === c.id ? 'press keys' : accel ? displayAccelerator(accel) : 'none'}"
+                    onclick={() => (recording = recording === c.id ? null : c.id)}
+                    onkeydown={(e) => recording === c.id && record(e, c.id)}
+                    onblur={() => recording === c.id && (recording = null)}
+                  >
+                    {recording === c.id ? 'Press keys…' : accel ? displayAccelerator(accel) : 'None'}
+                  </button>
+                </div>
+              {/each}
+            </Group>
           {/each}
-        {/each}
+        {/if}
       </div>
-      <div class="row">
-        <button class="btn small" disabled={!Object.keys(shortcuts).length} onclick={() => void update((s) => (s.shortcuts = {}))}>Restore All Defaults</button>
-        <span class="spacer"></span>
-        <button class="btn small" onclick={() => void importFile()}>Import…</button>
-        <button class="btn small" onclick={() => void exportShortcuts()}>Export…</button>
-      </div>
-    {/if}
-    {#if error}<p class="error">{error}</p>{/if}
-  </div>
+    {/key}
+  </main>
 </div>
 
 <style>
@@ -313,142 +335,146 @@
     flex: 1;
     min-height: 0;
     display: flex;
-    color: var(--fg);
-    background: var(--bg-elevated);
   }
-  nav {
+  aside {
     flex: none;
-    width: 170px;
-    padding: 16px 8px;
+    display: flex;
+    flex-direction: column;
+    width: 190px;
     background: var(--bg-sidebar);
     border-right: 1px solid var(--border);
   }
+  .lights {
+    flex: none;
+    height: 46px;
+  }
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px;
+  }
   nav button {
-    display: block;
-    width: 100%;
-    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 30px;
     padding: 0 10px;
     font: inherit;
     color: var(--fg);
     text-align: left;
     background: none;
     border: none;
-    border-radius: 6px;
+    border-radius: 7px;
+  }
+  nav button :global(svg) {
+    flex: none;
+    color: var(--fg-muted);
   }
   nav button:hover {
     background: var(--bg-hover);
   }
   nav button.on {
-    color: var(--selection-fg);
-    background: var(--selection);
+    font-weight: 600;
+    background: var(--bg-active);
+  }
+  nav button.on :global(svg) {
+    color: var(--accent);
+  }
+  main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 52px;
+    padding: 0 24px;
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--border);
+  }
+  h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .notice {
+    flex: none;
+    margin: 0;
+    padding: 8px 24px;
+    font-size: 12px;
+    background: var(--bg-field);
+    border-bottom: 1px solid var(--border);
+  }
+  .error {
+    color: var(--danger);
   }
   .content {
     flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 16px 20px;
+    min-height: 0;
+    padding: 20px 24px 4px;
     overflow: auto;
   }
-  h3 {
-    margin: 0 0 14px;
-    font-size: 15px;
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    margin-bottom: 16px;
-    max-width: 440px;
-  }
-  .field.narrow {
-    max-width: 200px;
-  }
-  .field select {
-    align-self: flex-start;
-    min-width: 180px;
+  select,
+  input {
+    flex: none;
     height: 28px;
   }
-  .field input {
-    height: 28px;
+  select {
+    min-width: 150px;
   }
-  .legend {
-    font-weight: 600;
+  input {
+    width: 230px;
   }
-  fieldset {
-    margin: 0 0 16px;
-    padding: 0;
-    border: none;
-  }
-  .radios {
+  .save {
     display: flex;
+    align-items: center;
     gap: 16px;
-    margin-top: 6px;
+    padding: 8px 14px;
   }
-  .hint {
-    margin: 0;
+  .save span {
+    flex: 1;
     font-size: 12px;
     color: var(--fg-muted);
   }
-  .note {
-    margin-bottom: 8px;
-    color: var(--warning);
-  }
-  .pair {
-    display: flex;
-    gap: 8px;
-  }
-  .pair input {
-    flex: 1;
-    min-width: 0;
-  }
-  .spacer {
-    flex: 1;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 6px;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .shortcuts {
-    margin: 8px 0;
-  }
-  .group {
-    margin: 10px 0 4px;
-    font-size: 11px;
-    font-weight: 600;
+  .intro {
+    margin: 0 2px 18px;
+    font-size: 12px;
     color: var(--fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
   }
   .shortcut {
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 30px;
-    border-bottom: 1px solid var(--border);
+    height: 38px;
+    padding: 0 14px;
   }
   .name {
     flex: 1;
+    min-width: 0;
   }
   .keys {
-    min-width: 120px;
+    min-width: 104px;
     height: 24px;
     padding: 0 10px;
     font: inherit;
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--fg);
-    text-align: center;
-    background: var(--bg-chip);
-    border: 1px solid var(--border);
-    border-radius: 5px;
+    background: var(--bg-pill);
+    border: 1px solid transparent;
+    border-radius: 6px;
+  }
+  .keys:hover {
+    border-color: var(--border-strong);
+  }
+  .keys.none {
+    color: var(--fg-muted);
+    background: none;
   }
   .keys.changed {
     font-weight: 600;
@@ -459,11 +485,11 @@
   }
   .reset {
     display: flex;
-    padding: 4px;
+    padding: 5px;
     color: var(--fg-muted);
     background: none;
     border: none;
-    border-radius: 4px;
+    border-radius: 5px;
   }
   .reset:disabled {
     visibility: hidden;
@@ -471,8 +497,5 @@
   .reset:hover {
     color: var(--fg);
     background: var(--bg-hover);
-  }
-  .error {
-    color: var(--danger);
   }
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // The Accounts part of Preferences: who is signed in where, Sign In, and Remove.
-  import { CircleUserRound, LogOut, Plus } from '@lucide/svelte';
+  import Group from '../settings/Group.svelte';
+  import Row from '../settings/Row.svelte';
   import { confirmAction } from '../ui/confirm';
   import { accounts } from './accounts.svelte';
 
@@ -17,73 +18,21 @@
   }
 </script>
 
-<div class="accounts">
+{#if error}<p role="alert">{error}</p>{/if}
+<Group note="With an account, Headspace shows and creates pull requests, and signs in to its host when fetching and pushing.">
   {#each accounts.list as a (a.id)}
-    <div class="account">
-      <CircleUserRound size={16} strokeWidth={1.6} />
-      <div class="who">
-        <span class="login">{a.name ?? a.login}</span>
-        <span class="where">{a.name ? `${a.login} · ` : ''}{a.host}</span>
-      </div>
-      <button class="icon" title="Sign Out" aria-label="Sign out of {a.login} on {a.host}" onclick={() => remove(a.id, `${a.login} on ${a.host}`)}><LogOut size={14} /></button>
-    </div>
-  {:else}
-    <p class="none">Sign in to see pull requests and create them from Headspace.</p>
+    <Row label={a.name ?? a.login} hint="{a.name ? `${a.login} · ` : ''}{a.host}">
+      <button class="btn" aria-label="Sign out of {a.login} on {a.host}" onclick={() => remove(a.id, `${a.login} on ${a.host}`)}>Sign Out</button>
+    </Row>
   {/each}
-  <button class="btn small add" onclick={() => (accounts.signIn = {})}><Plus size={13} /> Add Account…</button>
-  {#if error}<p class="error">{error}</p>{/if}
-</div>
+  <Row label={accounts.list.length ? 'Another account' : 'No accounts yet'} hint="GitHub, GitLab or Bitbucket">
+    <button class="btn" onclick={() => (accounts.signIn = {})}>Add Account…</button>
+  </Row>
+</Group>
 
 <style>
-  .accounts {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .account {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 8px;
-    background: var(--bg-chip);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-  }
-  .who {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .login {
-    font-weight: 600;
-  }
-  .where {
-    font-size: 12px;
-    color: var(--fg-muted);
-  }
-  .icon {
-    display: flex;
-    padding: 4px;
-    color: var(--fg-muted);
-    background: none;
-    border: none;
-    border-radius: 4px;
-  }
-  .icon:hover {
-    color: var(--fg);
-    background: var(--bg-hover);
-  }
-  .none {
-    margin: 0;
-    font-size: 12px;
-    color: var(--fg-muted);
-  }
-  .add {
-    align-self: flex-start;
-  }
-  .error {
-    margin: 0;
+  p {
+    margin: 0 2px 12px;
     color: var(--danger);
   }
 </style>

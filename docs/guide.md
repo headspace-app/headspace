@@ -137,7 +137,7 @@ Open with `⌘,`.
 - **Appearance:** light, dark or the system's theme, text size, and where commit details show.
 - **Accounts:** sign in and out of GitHub, GitLab and Bitbucket.
 - **Git:** your global name and email, the git executable, and submodule options. To use another name and email in one repository, select it in the Repository Manager and click **Change…** next to its identity.
-- **Diff:** how many unchanged lines to show around each change.
+- **Diff:** inline or split, long lines, whitespace, and how many unchanged lines to show around each change.
 - **Tools:** the terminal app that **Terminal** (`⌥⌘T`) opens.
 - **Shortcuts:** change any shortcut, and export or import them.
 
